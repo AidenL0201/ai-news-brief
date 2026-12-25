@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>后台配置 · AI 前沿简报</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7f7;color:#193334;font:15px/1.6 system-ui,sans-serif}
+header,footer,.line,nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{background:#123337;color:white;padding:16px max(5%,(100% - 1040px)/2)}
+header b{font-size:18px;margin-right:auto}
+a{color:inherit;text-decoration:none}
+button,input,select{font:inherit;border:1px solid #cddad9;border-radius:8px;padding:9px 13px;color:inherit;background:white}
+button{cursor:pointer;font-weight:600;white-space:nowrap}
+button:hover,a:hover{opacity:.78}
+button:disabled{opacity:.5;cursor:wait}
+header button{background:transparent;border-color:#587273;padding:5px 14px}
+main{width:min(1040px,92%);margin:34px auto}
+h1{font-size:28px;margin:0 0 18px}
+nav{border-bottom:1px solid #d5dfdf;gap:20px;margin-bottom:24px}
+nav button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;padding:10px 6px;color:#607574}
+nav .active{color:#08765e;border-color:currentColor}
+section{padding:24px;background:white;border:1px solid #dce5e4;border-radius:16px}
+h2{font-size:19px;margin:0;margin-right:auto}
+p,small{color:#617675;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:18px}
+article{border-top:1px solid #e0e8e7;margin-top:20px;padding:18px 0 4px}
+label{display:block;font-size:14px;font-weight:500;overflow-wrap:anywhere}
+input:not([type=checkbox]),select{display:block;width:100%;margin-top:5px;outline-color:#098265;font-size:15px}
+input:read-only:not([type=checkbox]){background:#f4f7f7}
+input[type=checkbox]{accent-color:#08765e;width:17px;height:17px;vertical-align:middle;margin:0 7px 2px 0}
+.wide{grid-column:1/-1}
+.remove{color:#b13c35;border:none;margin-left:auto;padding:2px 6px}
+.add{color:#08765e;border-color:#a6cfc2}
+footer{position:sticky;bottom:0;background:#f4f7f7;padding:16px 0 20px}
+output{flex:1;font-size:14px;color:#08765e;overflow-wrap:anywhere}
+.error{color:#af392c}
+#save{background:#08765e;color:white;border:0;padding:11px 24px}
+[hidden]{display:none!important}
+@media(max-width:640px){.grid{grid-template-columns:1fr;gap:12px}nav{gap:4px;justify-content:space-between}nav button{font-size:14px;padding:9px 1px}section{padding:16px}header b{font-size:15px}main{margin-top:18px}header{gap:10px;font-size:14px}}
+</style>
+<header><b>◈　AI 前沿简报</b><a href="/dashboard">任务面板</a><a href="/reader">阅读归档</a><button id="logout">退出登录</button></header>
+<main>
+<h1>后台配置</h1>
+<nav aria-label="配置分类">
+<button data-key="news_sources">信息源</button>
+<button data-key="model">模型服务</button>
+<button data-key="notifications">通知渠道</button>
+<button data-key="schedule">定时任务</button>
+</nav>
+<form autocomplete="off">
+<section id="news_sources" hidden>
+<div class="line"><h2>RSS / Atom 订阅</h2><button class="add" type="button">＋ 添加来源</button></div>
+<p>只抓取已启用的地址。全部停用后将无法生成简报。</p>
+<div class="rows"></div>
+</section>
+<section id="model" hidden>
+<h2>模型服务</h2>
+<p>使用兼容 OpenAI 的接口。填写基础地址，服务将自动拼接 /chat/completions。</p>
+<div class="grid">
+<label class="wide">基础地址<input type="url" name="base_url" required></label>
+<label>模型名称<input name="model" required></label>
+<label>超时（秒）<input type="number" min="1" max="3600" name="timeout" required></label>
+<label class="wide">API Key<input type="password" autocomplete="new-password" name="api_key"></label>
+<label><input type="checkbox" name="clear_api_key">清除文件中的 API Key</label>
+<small id="env"></small>
+</div>
+</section>
+<section id="notifications" hidden>
+<div class="line"><h2>机器人与 Webhook</h2><button class="add" type="button">＋ 添加渠道</button></div>
+<p>首次发布时向启用的渠道推送。已保存的凭据不会回显。更换渠道类型请添加新渠道。</p>
+<p id="legacy" class="error" hidden>检测到旧版飞书配置。保存本页后将改用下列渠道，旧版配置将停止生效。</p>
+<div class="rows"></div>
+</section>
+<section id="schedule" hidden>
+<h2>定时任务</h2>
+<p>按指定时区执行。自动发布时会触发已启用的通知渠道。</p>
+<div class="grid">
+<label><input type="checkbox" name="enabled">启用定时生成</label>
+<label><input type="checkbox" name="publish">生成后自动发布</label>
+<label>生成频次<select name="mode"><option value="morning">仅早报</option><option value="evening">仅晚报</option><option value="both">早晚双报</option></select></label>
+<label>时区<input name="timezone" required></label>
+<label>早报时间<input type="time" name="morning_time" required></label>
+<label>晚报时间<input type="time" name="evening_time" required></label>
+</div>
+</section>
+<footer><output role="status">正在加载配置…</output><button id="save" disabled>保存本页</button></footer>
+</form>
+</main>
+<template id="row">
+<article>
+<div class="line"><strong></strong><label><input type="checkbox" name="enabled">启用</label><button class="remove" type="button">移除</button></div>
+<div class="grid">
+<label>唯一标识<input name="id" maxlength="80" placeholder="如 team-news" required></label>
+</div>
+</article>
+</template>
+<template id="source">
+<label>来源名称<input name="name" required></label>
+<label class="wide">订阅地址<input name="url" type="url" placeholder="https://example.com/feed.xml" required></label>
+</template>
+<template id="channel">
+<label>渠道类型<select name="type"><option value="feishu">飞书</option><option value="dingtalk">钉钉</option><option value="wecom">企业微信</option><option value="slack">Slack</option><option value="discord">Discord</option><option value="webhook">通用 Webhook</option></select></label>
+<label>Webhook 地址<input name="webhook" type="password" autocomplete="new-password"></label>
+<label data-sign>签名密钥（可选）<input name="secret" type="password" autocomplete="new-password"></label>
+<label><input name="clear_webhook" type="checkbox">清除 Webhook</label>
+<label data-sign><input name="clear_secret" type="checkbox">清除签名密钥</label>
+<label data-card>飞书卡片<select name="template"><option value="focus">重点速览</option><option value="headlines">标题列表</option><option value="full">完整简报</option></select></label>
+</template>
+<script>
+const $=s=>document.querySelector(s)
+const form=$('form'), statusBox=$('output'), saveButton=$('#save')
+let state, key='news_sources', dirty=false, busy=false
+function message(text,error=false){
+  statusBox.classList.toggle('error',error)
+  statusBox.textContent=text
+}
+async function request(path,body){
+  const options=body?{method:'POST',headers:{'Content-Type':'application/json','X-Ainews-Admin':'1'},body:JSON.stringify(body)}:{}
+  const r=await fetch('/api/admin/'+path,options)
+  if(r.status===401){dirty=false;location.replace('/admin/login')}
+  const data=await r.json()
+  if(!r.ok) throw Error(data.error)
+  return data
+}
+function fill(node,values){
+  for(const field of node.querySelectorAll('[name]')){
+    if(field.type==='checkbox') field.checked=!!values[field.name]
+    else if(field.type==='password'){
+      field.value=''
+      field.placeholder=values[field.name==='api_key'?'has_key':'has_'+field.name]?'已配置，留空保留':'尚未配置'
+      const clear=node.querySelector('[name=clear_'+field.name+']')
+      field.disabled=false
+      clear.onchange=()=>{field.disabled=clear.checked;if(clear.checked) field.value=''}
+    }else if(values[field.name]!=null) field.value=values[field.name]
+  }
+}
+function read(node){
+  const data={}
+  for(const f of node.querySelectorAll('[name]')){
+    data[f.name]=f.type==='checkbox'?f.checked:f.type==='number'?f.valueAsNumber:f.value.trim()
+  }
+  return data
+}
+function changed(){dirty=true;message('有未保存的更改')}
+function addRow(values,existing){
+  const source=key==='news_sources'
+  const node=$('#row').content.firstElementChild.cloneNode(true)
+  node.querySelector('strong').textContent=values.name||values.id||(source?'新来源':'新渠道')
+  node.querySelector('.grid').append($(source?'#source':'#channel').content.cloneNode(true))
+  fill(node,values)
+  if(!source){
+    node.querySelector('[name=id]').readOnly=existing
+    const type=node.querySelector('select')
+    type.disabled=existing
+    type.onchange=()=>{
+      for(const el of node.querySelectorAll('[data-sign]')) el.hidden=!['feishu','dingtalk'].includes(type.value)
+      node.querySelector('[data-card]').hidden=type.value!=='feishu'
+    }
+    type.onchange()
+  }
+  node.querySelector('.remove').onclick=()=>{
+    if(!existing||confirm('移除此项？保存本页后生效。')){node.remove();changed()}
+  }
+  $('#'+key+' .rows').append(node)
+  if(!existing){changed();node.querySelector('[name=id]').focus()}
+}
+function render(){
+  dirty=false
+  for(const tab of document.querySelectorAll('nav button')) tab.classList.toggle('active',tab.dataset.key===key)
+  for(const section of form.querySelectorAll('section')){
+    section.hidden=section.id!==key
+    for(const f of section.querySelectorAll('input,select')) f.disabled=section.hidden
+    if(section.hidden) for(const f of section.querySelectorAll('[type=password]')) f.value=''
+  }
+  const section=$('#'+key)
+  if(Array.isArray(state[key])){
+    section.querySelector('.rows').replaceChildren()
+    for(const item of state[key]) addRow(item,true)
+    section.querySelector('.add').onclick=()=>addRow({enabled:key==='news_sources'},false)
+    $('#legacy').hidden=!state.legacy
+  }else{
+    fill(section,state[key])
+    $('#env').textContent=state.model.env_key?'环境变量已设置，清除后将使用环境变量。':''
+  }
+  saveButton.disabled=false
+  message('保存后下次任务生效')
+}
+for(const tab of document.querySelectorAll('nav button')) tab.onclick=()=>{
+  if(!state||busy||key===tab.dataset.key||(dirty&&!confirm('放弃本页未保存的更改？')))return
+  key=tab.dataset.key
+  render()
+}
+form.oninput=changed
+form.onchange=changed
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
+form.onsubmit=async e=>{
+  e.preventDefault()
+  if(busy||!state)return
+  const section=$('#'+key)
+  const value=Array.isArray(state[key])?Array.from(section.querySelectorAll('article'),read):read(section)
+  if(key==='notifications'&&state.legacy&&!confirm('确认停止使用旧版飞书配置，并切换到本页渠道？'))return
+  busy=true
+  section.inert=true
+  saveButton.disabled=true
+  try{
+    state=await request('config',{revision:state.revision,section:key,value})
+    render()
+    message('已保存，下次任务生效')
+  }catch(err){message(err.message,true)}
+  finally{busy=false;section.inert=false;saveButton.disabled=false}
+}
+$('#logout').onclick=async()=>{
+  if(dirty&&!confirm('放弃未保存的更改并退出？'))return
+  try{await request('logout',{});dirty=false;location.replace('/admin/login')}
+  catch(err){message(err.message,true)}
+}
+request('config').then(data=>{state=data;render()}).catch(err=>message(err.message,true))
+</script>
+</html>

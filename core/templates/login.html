@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>管理员登录 · AI 前沿简报</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;background:radial-gradient(ellipse at top,#dcf4ea,transparent 65%),#f4f6f7;color:#152e32;font:15px system-ui}
+main{width:min(410px,92vw);padding:36px;border-radius:20px;background:white;box-shadow:0 12px 48px #123e3712}
+b,a{color:#08765e;text-decoration:none}
+h1{font-size:26px;margin:26px 0}
+input,button{width:100%;padding:12px;border-radius:8px;font:inherit;border:1px solid #cdd9d7;margin:8px 0 18px;outline-color:#098265}
+button{color:white;background:#08765e;cursor:pointer;border:none;font-weight:bold}
+p{margin:0 0 12px;color:#af392c;font-size:14px}
+</style>
+<main>
+<b>◈　AI 前沿简报</b><h1>管理员登录</h1>
+<form>
+<label>账号<input name="user" autocomplete="username" required autofocus maxlength="80"></label>
+<label>密码<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
+<p role="alert"></p>
+<button>登录后台</button>
+</form>
+<a href="/reader">← 返回阅读页</a>
+</main>
+<script>
+document.querySelector('form').onsubmit=async function(e){
+  e.preventDefault()
+  const button=this.querySelector('button')
+  button.disabled=true
+  try{
+    const r=await fetch('/api/admin/login',{method:'POST',
+      headers:{'Content-Type':'application/json','X-Ainews-Admin':'1'},
+      body:JSON.stringify(Object.fromEntries(new FormData(this)))})
+    if(r.ok) location.replace('/admin')
+    else document.querySelector('p').textContent=(await r.json()).error
+  }catch{document.querySelector('p').textContent='无法连接服务，请稍后重试'}
+  finally{button.disabled=false}
+}
+</script>
+</html>

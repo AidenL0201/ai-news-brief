@@ -1,0 +1,45 @@
+<!doctype html><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>AI 前沿简报服务</title>
+<style>body{font:15px system-ui;max-width:980px;margin:32px auto;padding:0 16px;color:#17202a}button{padding:9px 14px;margin-right:8px;cursor:pointer}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.card{border:1px solid #dfe5eb;padding:14px;border-radius:10px}pre{background:#f5f7f9;padding:12px;white-space:pre-wrap;border-radius:8px}</style>
+<h1>AI 前沿简报服务</h1><p><a href="/admin">管理信息源、模型、通知和定时任务 →</a></p>
+<div class=grid><div class=card><b>当前期号</b><div id=date></div></div><div class=card><b>模型</b><div id=model></div></div><div class=card><b>调度</b><div id=schedule></div></div><div class=card><b>通知</b><div id=notify></div></div></div><p><button onclick="run('/api/generate')">生成草稿</button><button onclick="run('/api/publish')">生成并发布</button><a href="/reader" style="margin-left:10px">阅读归档</a></p><pre id=out></pre><h2>最近任务</h2><div id=jobs></div>
+
+<script>
+const show=(id,text)=>document.getElementById(id).textContent=text
+async function get(path,options){
+  const r=await fetch(path,options)
+  if(r.status===401)location.replace('/admin/login')
+  const data=await r.json()
+  if(!r.ok)throw Error(data.error)
+  return data
+}
+async function load(){
+  const x=await get('/api/status')
+  show('date',x.issue_date)
+  show('model',x.model||'未配置')
+  const s=x.schedule
+  show('schedule',[s.enabled?'':'未启用',s.mode==='evening'?'':'早报 '+s.morning_time,
+    s.mode==='morning'?'':'晚报 '+s.evening_time,s.timezone].filter(Boolean).join(' · '))
+  show('notify',x.notifications.enabled?'已启用':'未启用')
+  const {jobs}=await get('/api/jobs')
+  show('jobs',jobs.length?'':'暂无任务')
+  for(const j of jobs){
+    const row=document.createElement('div')
+    row.className='card'
+    row.textContent='#'+j.id+' '+j.issue_date+' · '+j.status+' · '+j.item_count+' 条 · '+j.created_at
+    document.getElementById('jobs').append(row)
+  }
+}
+async function run(path){
+  if(path==='/api/publish'&&!confirm('确认生成并发布？已启用的渠道将收到通知。'))return
+  const buttons=document.querySelectorAll('button')
+  buttons.forEach(b=>b.disabled=true)
+  show('out','处理中…')
+  try{
+    const result=await get(path,{method:'POST',headers:{'X-Ainews-Admin':'1','Content-Type':'application/json'},body:'{}'})
+    show('out',JSON.stringify(result,null,2))
+    await load()
+  }catch(err){show('out',err.message)}
+  finally{buttons.forEach(b=>b.disabled=false)}
+}
+load().catch(err=>show('out',err.message))
+</script>

@@ -23,7 +23,10 @@ CONFIG = "config.json"
 
 
 def channels(root: Path) -> list[dict] | None:
-    cfg = read_config(root)
+    return parse_channels(read_config(root))
+
+
+def parse_channels(cfg: dict) -> list[dict] | None:
     raw = cfg.get("notifications", cfg.get("channels"))
     if raw is None:
         return None

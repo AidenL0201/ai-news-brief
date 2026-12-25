@@ -39,6 +39,8 @@ def generate(publish: bool = False, *, slot=None, settings=None, now=None) -> di
         history = list(news.recent(issue_date, news.load_issues(), slot.edition))
         since, until = slot.start, slot.end
         configured_sources = list(settings.news_sources)
+        if settings.sources_explicit and not configured_sources:
+            raise ValueError("没有启用的新闻源，请先在后台启用至少一个来源")
         source_urls = [source["url"] for source in configured_sources] or list(settings.rss_urls) or list(feeds.DEFAULT_RSS_URLS)
         candidates = feeds.fetch_entries(source_urls, since.astimezone(), until.astimezone())
         candidates = list(unique_rows(candidates, history))

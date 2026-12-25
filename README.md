@@ -7,20 +7,17 @@
 ## 快速开始
 
 ```powershell
-if (-not (Test-Path config.json)) { Copy-Item config.example.json config.json }
-# 编辑 config.json，至少填写 api_key
+python -X utf8 -m core.admin
 python -X utf8 app.py
 ```
 
-打开 `http://127.0.0.1:8080/`。
+第一条命令在本机交互设置管理员账号和至少 12 个字符的密码。没有默认密码，未设置时无法登录。忘记密码或更换账号时重新运行，旧会话随即失效。账号和加盐密码哈希保存在已忽略的 `admin.secret`，登录会话保存在服务内存，8 小时后或服务重启时失效。
 
-页面支持：
-
-- 手动生成草稿
-- 生成并发布
-- 查看调度、模型和通知状态
-- 查看最近任务
-- 打开阅读归档
+- 打开 `http://127.0.0.1:8080/admin` 登录。首次保存会创建 `config.json`。先配置模型和信息源，再按需配置通知与调度。各页签独立保存，下次任务读取新值。
+- 模型 API Key、Webhook 和签名密钥只显示配置状态。留空保留原值，输入新值替换，勾选清除可删除文件中的值。更换模型地址时请重新输入密钥。服务端配置文件含明文凭据，请限制文件访问权限。
+- 在“通知渠道”添加机器人后需主动启用。若已有旧版飞书配置，首次保存通知页会切换为新渠道列表，旧文件保留。保存其他页签不影响旧配置。
+- `/dashboard` 为登录后可用的任务面板，可生成草稿、生成并发布、查看服务状态与近期任务。
+- `/`、`/reader` 和 `/daily/` 下的日报 Markdown 公开可读。
 
 ## 配置
 
@@ -64,11 +61,12 @@ python -X utf8 app.py
 
 ```powershell
 curl.exe -X POST http://127.0.0.1:8080/api/sources `
+  -H "Authorization: Bearer $env:AI_NEWS_AUTH_TOKEN" `
   -H "Content-Type: application/json" `
   -d '{"id":"my-source","name":"我的来源","url":"https://example.com/feed.xml","enabled":true}'
 ```
 
-接口会校验 `id`、名称、URL 和重复项，并以原子方式更新 `config.json`。如果配置了 `news_sources`，服务优先使用这些来源。
+接口会校验 `id`、名称、URL 和重复项，并以原子方式更新 `config.json`。显式设置 `news_sources` 后只使用已启用的条目。清空或全部停用会阻止生成。未设置时使用旧版 RSS 列表或默认来源。
 
 ### 定时任务
 
@@ -115,6 +113,7 @@ curl.exe -X POST http://127.0.0.1:8080/api/sources `
 ├─ config.example.json    配置示例
 ├─ ainews.service.example systemd 示例
 ├─ core/                  核心应用包
+│  ├─ admin.py            管理员账号、会话和配置校验
 │  ├─ config.py           配置读取和新闻源管理
 │  ├─ digest.py           日报领域规则、校验、归档、CLI
 │  ├─ service.py          采集 → 模型 → 校验 → 发布 → 调度
@@ -157,6 +156,8 @@ python -X utf8 news.py notify send --date YYYY-MM-DD
 
 ## API
 
+后台配置接口 `GET/POST /api/admin/config` 仅接受管理员登录会话。下列原有业务接口可用登录会话或已配置的 Bearer Token 访问，未设置 Token 时禁止匿名调用。浏览器会话的写操作须使用同源 JSON 请求并带 `X-Ainews-Admin: 1`。
+
 - `GET /api/status` 服务状态
 - `GET /api/jobs` 最近任务
 - `GET /api/issues` SQLite 中前两期日报
@@ -175,7 +176,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now ainews
 ```
 
-生产环境建议监听 `127.0.0.1`，使用 Nginx 或 Caddy 反向代理，并设置 `auth_token`。
+生产环境建议监听 `127.0.0.1`，使用 Nginx 或 Caddy 反向代理，启用 HTTPS，覆盖转发头 `X-Forwarded-Proto: https` 以启用 Secure Cookie。仅在需要脚本调用业务接口时设置高强度 `auth_token`。不要将项目目录作为静态站点暴露。
 
 ## 测试
 

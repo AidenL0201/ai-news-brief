@@ -20,6 +20,7 @@ class Settings:
     timeout: int = 120
     rss_urls: tuple[str, ...] = ()
     news_sources: tuple[dict, ...] = ()
+    sources_explicit: bool = False
     host: str = "127.0.0.1"
     port: int = 8080
     auth_token: str = ""
@@ -49,7 +50,10 @@ def _read_config() -> dict:
 
 
 def load_settings() -> Settings:
-    cfg = _read_config()
+    return parse_settings(_read_config())
+
+
+def parse_settings(cfg: dict) -> Settings:
     api_key = str(cfg.get("api_key") or os.getenv("AI_NEWS_API_KEY") or "").strip()
     base_url = str(cfg.get("base_url") or os.getenv("AI_NEWS_BASE_URL") or Settings.base_url).rstrip("/")
     model = str(cfg.get("model") or os.getenv("AI_NEWS_MODEL") or Settings.model).strip()
@@ -72,6 +76,7 @@ def load_settings() -> Settings:
         timeout=int(cfg.get("timeout") or os.getenv("AI_NEWS_TIMEOUT", 120)),
         rss_urls=rss_urls,
         news_sources=tuple(sources),
+        sources_explicit=isinstance(raw_sources, list),
         host=str(cfg.get("host") or os.getenv("AI_NEWS_HOST", "127.0.0.1")),
         port=int(cfg.get("port") or os.getenv("AI_NEWS_PORT", 8080)),
         auth_token=str(cfg.get("auth_token") or os.getenv("AI_NEWS_AUTH_TOKEN", "")),
@@ -125,11 +130,20 @@ def add_news_source(source: dict, root: Path | None = None) -> dict:
         raise ValueError(f"新闻源 id 已存在: {item['id']}")
     raw.append(item)
     cfg["news_sources"] = raw
-    path = root / "config.json"
+    write_config(root, cfg)
+    return item
+
+
+def write_config(root: Path, cfg: dict):
+    atomic_write(root / "config.json", json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+
+
+def atomic_write(path: Path, data: str):
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = json.dumps(cfg, ensure_ascii=False, indent=2) + "\n"
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as handle:
         handle.write(data)
         temp = Path(handle.name)
-    temp.replace(path)
-    return item
+    try:
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)

@@ -1,0 +1,133 @@
+import json
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+from core import admin, config, notify, web
+
+
+class AdminTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(web, "ROOT", self.root))
+        self.enterContext(patch.object(config, "ROOT", self.root))
+        self.enterContext(patch.object(admin, "_attempts", {}))
+        self.enterContext(patch.object(admin, "_sessions", {}))
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        threading.Thread(target=self.server.serve_forever, args=(.02,), daemon=True).start()
+        self.creds = dict(user="编辑", password="temporary-password")
+        self.cookie = ""
+        config.write_config(self.root, dict(api_key="private-key", auth_token="private-token",
+            notifications=[dict(id="team", type="dingtalk", enabled=True,
+                                webhook="https://example.org/private-hook", secret="private-secret")]))
+
+    def call(self, path, body=None, expected=200, origin="same-origin"):
+        conn = HTTPConnection(*self.server.server_address, timeout=5)
+        headers = {"Content-Type": "application/json", "X-Ainews-Admin": "1",
+                   "Cookie": self.cookie, "Sec-Fetch-Site": origin}
+        conn.request("GET" if body is None else "POST", path,
+                     None if body is None else json.dumps(body), headers)
+        response = conn.getresponse()
+        raw = response.read().decode()
+        conn.close()
+        self.assertEqual(response.status, expected)
+        self.assertNotIn("private-", raw)
+        if response.getheader("Set-Cookie"):
+            cookie = response.getheader("Set-Cookie")
+            self.assertIn("HttpOnly", cookie)
+            self.assertIn("SameSite=Strict", cookie)
+            self.cookie = cookie.split(";")[0]
+        if response.getheader("Content-Type").startswith("application/json"):
+            return json.loads(raw)
+        return raw
+
+    def sign_in(self):
+        admin.set_account(self.root, **self.creds)
+        self.call("/api/admin/login", self.creds)
+
+    def test_auth(self):
+        self.call("/admin", expected=303)
+        self.call("/api/admin/config", expected=401)
+        self.call("/api/admin/config", {}, 401)
+        self.call("/api/admin/login", self.creds, 401)
+        self.sign_in()
+        self.assertNotIn(self.creds["password"], (self.root / admin.ACCOUNT).read_text())
+        self.call("/api/admin/login", dict(self.creds, password="wrong"), 401)
+        self.assertIn("后台配置", self.call("/admin"))
+        self.call("/api/admin/config", {}, 403, "cross-site")
+        cookie = self.cookie
+        self.call("/api/admin/logout", {})
+        self.cookie = cookie
+        self.call("/api/admin/config", expected=401)
+        self.sign_in()
+        admin.set_account(self.root, **self.creds)
+        self.call("/api/admin/config", expected=401)
+
+    def test_service_routes(self):
+        (self.root / "index.html").write_text("reader")
+        self.assertEqual(self.call("/reader"), "reader")
+        self.call("/dashboard", expected=303)
+        self.call("/api/status", expected=401)
+        self.call("/api/publish", {}, 401)
+        self.sign_in()
+        self.assertIn("任务", self.call("/dashboard"))
+        self.assertTrue(self.call("/api/status")["ready"])
+        with patch.object(web.service, "generate", return_value={"ok": True}) as generate:
+            self.call("/api/generate", {})
+            generate.assert_called_once_with(False)
+
+    def test_edit(self):
+        self.sign_in()
+        url = "/api/admin/config"
+        state = self.call(url)
+        model = dict(state["model"], model="test-model", api_key="")
+        change = dict(section="model", value=model, revision=state["revision"])
+        state = self.call(url, change)
+        self.assertEqual(config.load_settings().api_key, "private-key")
+        self.assertEqual(config.load_settings().model, "test-model")
+        self.call(url, change, 400)
+        change["revision"] = state["revision"]
+        model["base_url"] = "https://other.example.org/v1"
+        self.call(url, change, 400)
+        model["api_key"] = "private-replacement"
+        state = self.call(url, change)
+        self.assertEqual(config.load_settings().api_key, "private-replacement")
+        self.assertEqual(config.load_settings().auth_token, "private-token")
+        channel = dict(state["notifications"][0], webhook="", secret="", enabled=False)
+        change = dict(section="notifications", value=[channel], revision=state["revision"])
+        state = self.call(url, change)
+        saved = notify.channels(self.root)[0]
+        self.assertEqual(saved["secret"], "private-secret")
+        self.assertTrue(saved["webhook"].endswith("private-hook"))
+        self.assertFalse(saved["enabled"])
+        change["revision"] = state["revision"]
+        channel.update(id="../escape")
+        self.call(url, change, 400)
+        channel.update(id="team", webhook="http://example.org")
+        self.call(url, change, 400)
+        channel.update(webhook="", clear_webhook=True, clear_secret=True)
+        state = self.call(url, change)
+        self.assertNotIn("webhook", notify.channels(self.root)[0])
+        self.assertFalse(state["notifications"][0]["has_secret"])
+        source = dict(id="feed", name="测试", url="https://example.org/feed", enabled=True)
+        change = dict(section="news_sources", value=[source, source], revision=state["revision"])
+        self.call(url, change, 400)
+        change["value"] = [source]
+        state = self.call(url, change)
+        self.assertEqual(config.load_settings().news_sources[0]["id"], "feed")
+        change.update(value=[], revision=state["revision"])
+        state = self.call(url, change)
+        self.assertTrue(config.load_settings().sources_explicit)
+        self.assertFalse(config.load_settings().news_sources)
+        schedule = dict(state["schedule"], mode="both", morning_time="21:00", evening_time="18:00")
+        change = dict(section="schedule", value=schedule, revision=state["revision"])
+        self.call(url, change, 400)
+        schedule.update(morning_time="07:00")
+        self.call(url, change)
+        self.assertEqual(config.load_settings().schedule_time, "07:00")
