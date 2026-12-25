@@ -212,7 +212,7 @@ if(!issues.length){
       rows.slice(3).forEach((row,i)=>out.append(card(row,i+3)));
     }else{
       rows.slice(0,cap).forEach((row,i)=>out.append(card(row,i)));
-      if(!rows.length&&(keyword||cat.value))out.append(el("p","small","没有匹配的新闻，请更换关键词或领域。"));
+      if(!rows.length)out.append(el("p","small",keyword||cat.value?"没有匹配的新闻，请更换关键词或领域。":"本期暂无符合筛选标准的事件。"));
     }
     byId("more").hidden=rows.length<=cap;
   }
