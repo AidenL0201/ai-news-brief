@@ -11,10 +11,10 @@ from . import digest as news
 
 ROOT = Path(__file__).resolve().parents[1]
 SYSTEM_PROMPT = """你是严谨的 AI 新闻编辑。只使用提供的候选和原始链接，不要编造事件、数字、时间或链接。
-请根据候选内容筛选 window.after（不含）至 window.through（含）首次公开的 AI 重要事件。
-排除 recent_titles 已报道的事件，除非有实质进展。合并同一事件，优先保留官方原始来源。每条必须有中文 title、category、summary、impact、source、url、published_at。
-category 只能从给定 topics 选择。summary 只写已被来源支持的事实，impact 写具体受影响对象。
-候选不足时返回空 items，并在 note 说明原因。最终只返回 JSON 对象，不要 Markdown。"""
+候选的 published_at 已统一为 Asia/Shanghai（北京时间，+08:00）。请严格保留 window.after（不含）至 window.through（含）首次公开的事件，不要把 UTC 时间的小时数直接和北京时间窗口比较。
+排除 recent_titles 已报道的事件，除非有实质进展。合并同一事件，优先保留官方原始来源。官方公开的稳定版本、正式 release、公开 API 或具有明确影响的项目更新，只要在窗口内首次公开且对开发者或用户有实际影响，可以作为开源与研究或相关分类的新闻。仓库内部 PR、测试构建和无用户可见变化的提交应排除。arXiv 预印本只有在研究结果清晰且影响具体时才纳入，并在影响中说明其仍是预印本。
+每条必须有中文 title、category、summary、impact、source、url、published_at。category 只能从给定 topics 选择。summary 只写已被来源支持的事实，impact 写具体受影响对象。
+有符合上述标准的候选时应选出最值得关注的 1 至 15 条，不要因为候选数量多或来源是 RSS/Atom 就返回空列表。确实没有合格事件时才返回空 items，并在 note 说明缺少合格事件的具体原因。最终只返回 JSON 对象，不要 Markdown。"""
 
 
 def unique_rows(rows, history):

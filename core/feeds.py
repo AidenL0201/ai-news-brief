@@ -9,6 +9,8 @@ from urllib.request import Request, urlopen
 import re
 import xml.etree.ElementTree as ET
 
+from .editions import CN
+
 DEFAULT_RSS_URLS = (
     "https://openai.com/news/rss.xml",
     "https://www.anthropic.com/news/rss.xml",
@@ -55,6 +57,11 @@ def fetch_entries(urls, since: datetime, until: datetime, limit: int = 80) -> li
             stamp = _date(_text(published))
             summary = _text(next((n for n in item if n.tag.rsplit("}", 1)[-1] in ("description", "summary", "content")), None))
             if title and link and stamp and since < stamp <= until:
-                rows.append({"title": title, "url": link, "published_at": stamp.isoformat(), "summary": summary[:800], "feed": url})
+                # The editorial window is expressed in Asia/Shanghai. Keeping the
+                # candidate timestamp in that same zone prevents the model from
+                # comparing a UTC clock value with a +08:00 window incorrectly.
+                rows.append({"title": title, "url": link,
+                             "published_at": stamp.astimezone(CN).isoformat(timespec="seconds"),
+                             "summary": summary[:800], "feed": url})
     rows.sort(key=lambda x: x["published_at"], reverse=True)
     return rows[:limit]

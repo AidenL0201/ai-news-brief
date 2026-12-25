@@ -76,6 +76,12 @@ class PublishTests(unittest.TestCase):
         self.assertTrue(result["already_published"])
         self.assertEqual(news.load_issues()[0]["items"], [row])
 
+    def test_empty_regeneration_replaces_empty_archive_and_note(self):
+        self.publish([], note="第一次检索没有可确认事件")
+        result = self.publish([], note="重试后仍没有可确认事件")
+        self.assertTrue(result["already_published"])
+        self.assertEqual(news.load_issues()[0]["note"], "重试后仍没有可确认事件")
+
     def test_duplicate_title_or_tracking_url(self):
         row = article(self.day)
         with self.assertRaisesRegex(ValueError, "重复"):

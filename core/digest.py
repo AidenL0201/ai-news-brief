@@ -235,7 +235,10 @@ def publish(draft: Path, now: datetime) -> dict:
     replaced_empty = False
     if previous is not None:
         if issue != {**expected, "edition": edition, **previous}:
-            if previous.get("items") == [] and issue.get("items"):
+            # An empty archive contains no stories to protect. A later retry may
+            # discover stories or may simply have a better explanation after a
+            # transient feed/model failure, so let it replace the empty issue.
+            if previous.get("items") == []:
                 write_file(archive, json.dumps(issue, ensure_ascii=False, indent=2) + "\n")
                 replaced_empty = True
             else:
