@@ -59,8 +59,22 @@ def generate(publish: bool = False, *, slot=None, settings=None, now=None) -> di
         db.save_draft(job_id, slot.key, issue)
         draft = ROOT / "drafts" / f"{slot.key}.json"
         news.write_file(draft, json.dumps(issue, ensure_ascii=False, indent=2) + "\n")
-        published = news.publish(draft, now) if publish else None
-        db.finish_job(job_id, "published" if publish else "drafted", len(issue["items"]))
+        published = None
+        job_status = "drafted"
+        if publish:
+            try:
+                published = news.publish(draft, now)
+                job_status = "published"
+            except ValueError as exc:
+                # A second publish can legitimately regenerate a different draft
+                # for an already archived issue. Keep the original archive and
+                # report a successful, non-destructive skip to the caller.
+                if str(exc) != "该期已发布且稿件不同，保留原稿。请先核对差异":
+                    raise
+                published = {"status": "skipped", "already_published": True,
+                             "reason": "archive_conflict", "message": str(exc)}
+                job_status = "skipped"
+        db.finish_job(job_id, job_status, len(issue["items"]))
         return {"job_id": job_id, "issue": issue, "published": published, "candidates": len(candidates)}
     except Exception as exc:
         db.finish_job(job_id, "failed", error=str(exc))

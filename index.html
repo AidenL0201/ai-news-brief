@@ -5,13 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>AI 前沿简报</title>
+<script>try{const theme=localStorage.getItem("ainews-theme");if(["coast","dark","paper"].includes(theme))document.documentElement.dataset.theme=theme}catch{}</script>
 <style>
-:root{--ink:#112f33;--paper:#f8f7f1;--rule:#ced4c9;--gray:#526966;--teal:#02665e;--accent:#bb4620;--soft:#e6eee8}
+:root{--ink:#112f33;--paper:#f8f7f1;--rule:#ced4c9;--gray:#526966;--teal:#02665e;--accent:#bb4620;--soft:#e6eee8;--cover:#e3ede8;--muted-strong:#385852;--control-bg:#fbfcf8;--control-rule:#acbbb3;--button-bg:#112f33;--button-ink:#fff;--button-hover-ink:#fff;--logo-accent:#e26c37;--logo-ink:#113e41;color-scheme:light}
+:root[data-theme="dark"]{--ink:#e7f2ef;--paper:#142225;--rule:#385155;--gray:#a4bfbc;--teal:#7ed9c9;--accent:#ffad7a;--soft:#20363a;--cover:#1c3538;--muted-strong:#b7d2ce;--control-bg:#182d30;--control-rule:#4b6a6b;--button-bg:#7ed9c9;--button-ink:#102523;--button-hover-ink:#102523;--logo-accent:#ffad7a;--logo-ink:#b8d9d4;color-scheme:dark}
+:root[data-theme="paper"]{--ink:#3a2a21;--paper:#f5ecdc;--rule:#d8c8ad;--gray:#776250;--teal:#8b4b2f;--accent:#b4542b;--soft:#efe2cc;--cover:#ead9bd;--muted-strong:#6b4c37;--control-bg:#fbf4e8;--control-rule:#c9b698;--button-bg:#3a2a21;--button-ink:#fff;--button-hover-ink:#fff;--logo-accent:#b4542b;--logo-ink:#3a2a21;color-scheme:light}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;transition:background-color .2s ease,color .2s ease}
 main{width:min(1120px,90%);margin:0 auto}
-header,footer,.edition,.brand,.filters,.meta,.section{display:flex;align-items:center;gap:14px}
+header,footer,.edition,.brand,.filters,.meta,.section,.reader-tools{display:flex;align-items:center;gap:14px}
 header,footer,.edition,.section{justify-content:space-between}
 header{padding:30px 0 23px;border-bottom:2px solid var(--ink)}
 h1,h2,h3,p{margin:0}
@@ -20,15 +23,21 @@ h1{font-size:clamp(23px,3vw,34px);line-height:1.15;letter-spacing:.02em}
 .en,.eyebrow,.time,.num{font-family:Consolas,monospace;font-variant-numeric:tabular-nums}
 .en,.eyebrow{letter-spacing:.16em;font-size:12px;font-weight:bold}
 .en{color:var(--gray);margin-top:5px}
+.brand svg path:first-child{fill:var(--logo-accent)}
+.brand svg path:nth-child(2){stroke:var(--logo-ink)}
+.brand svg path:nth-child(3){stroke:var(--logo-accent)}
 .time{font-size:14px;letter-spacing:.03em}
 .time strong{color:var(--accent);font-size:19px}
 .eyebrow,.num{color:var(--accent)}
 .small,footer,.meta{font-size:13px;color:var(--gray)}
 footer{margin-top:40px;padding:18px 0 34px;border-top:1px solid var(--rule);flex-wrap:wrap}
-.cover{display:grid;grid-template-columns:1fr 1.2fr;align-items:center;background:#e3ede8;margin:30px 0 42px;overflow:hidden}
+.reader-tools{justify-content:flex-end;flex-wrap:wrap;gap:10px}
+.theme-picker{display:flex;align-items:center;gap:8px;color:var(--gray);font-size:13px}
+.theme-picker select{min-width:100px}
+.cover{display:grid;grid-template-columns:1fr 1.2fr;align-items:center;background:var(--cover);margin:30px 0 42px;overflow:hidden}
 .intro{padding:44px 0 44px 42px}
 .intro h2{font-size:clamp(32px,3.8vw,48px);font-weight:bold;line-height:1.4;margin:13px 0}
-.intro p{max-width:23em;line-height:2;color:#385852}
+.intro p{max-width:23em;line-height:2;color:var(--muted-strong)}
 .cover svg{display:block;width:100%;height:100%;min-height:312px}
 .topics{display:grid;grid-template-columns:repeat(4,1fr);column-gap:28px}
 .topic{padding:21px 0;border-top:1px solid var(--rule)}
@@ -39,7 +48,7 @@ footer{margin-top:40px;padding:18px 0 34px;border-top:1px solid var(--rule);flex
 .section:after{content:"";height:1px;flex:auto;background:var(--rule)}
 a{color:var(--teal);text-underline-offset:.25em;text-decoration-thickness:1px}
 a:hover{color:var(--accent)}
-select,input,button{background:transparent;color:inherit;font:inherit;border:1px solid #acbbb3;border-radius:4px;padding:7px 12px}
+select,input,button{background:var(--control-bg);color:inherit;font:inherit;border:1px solid var(--control-rule);border-radius:4px;padding:7px 12px}
 select,button{cursor:pointer}
 :focus-visible{outline:3px solid #e78550;outline-offset:3px}
 .edition{padding:24px 0 12px;flex-wrap:wrap}
@@ -47,8 +56,8 @@ select,button{cursor:pointer}
 .edition a{font-size:14px}
 .filters{flex-wrap:wrap;font-size:14px;border-bottom:1px solid var(--rule);padding:16px 0 20px;gap:10px}
 input{flex:1;min-width:190px}
-button{color:white;background:var(--ink);border-color:var(--ink)}
-button:hover{background:var(--teal)}
+button{color:var(--button-ink);background:var(--button-bg);border-color:var(--button-bg)}
+button:hover{background:var(--teal);border-color:var(--teal);color:var(--button-hover-ink)}
 #note{margin-top:16px;padding:14px;background:var(--soft)}
 .lead{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:20px}
 article{min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:22px 0;border-bottom:1px solid var(--rule)}
@@ -56,14 +65,14 @@ article{min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;al
 h3{font-size:22px;line-height:1.42}
 .lead h3{font-size:24px}
 .tag{color:var(--teal);font-weight:bold;font-size:14px}
-.impact{color:#33524e;font-size:15px}
+.impact{color:var(--muted-strong);font-size:15px}
 .impact b{color:var(--accent);padding-right:9px}
 .meta{margin-top:auto;padding-top:5px;flex-wrap:wrap;gap:8px 14px}
 #results{margin-top:18px}
 #results>article:last-child{border-bottom:0}
 #more{margin-top:20px}
 @media(max-width:850px){.topics{grid-template-columns:repeat(2,1fr)}.cover{grid-template-columns:1.2fr 1fr}.intro{padding:28px 0 28px 26px}.lead{grid-template-columns:1fr}}
-@media(max-width:650px){header{padding:22px 0 16px}.brand{gap:9px}.brand svg{width:37px}.en{font-size:10px}.time{font-size:12px;text-align:right}.time strong{font-size:16px;display:block}.cover{grid-template-columns:1fr;margin:20px 0 30px}.cover svg{height:auto;min-height:0;margin-top:-22px}.intro{padding:26px 23px 10px}.intro p{font-size:15px}.topics{column-gap:16px}.topic{padding:15px 0}.topic b{font-size:15px}.topic .num{display:none}footer{gap:5px}.filters input{order:3;flex:1 0 100%}.filters select{max-width:100%;flex:auto;padding:8px 4px}.lead article{padding:18px}}
+@media(max-width:650px){header{padding:22px 0 16px;align-items:flex-start;flex-wrap:wrap}.brand{gap:9px}.brand svg{width:37px}.en{font-size:10px}.time{font-size:12px;text-align:right}.time strong{font-size:16px;display:block}.reader-tools{width:100%;justify-content:space-between;gap:8px;align-items:flex-end}.theme-picker{gap:4px}.theme-picker span{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.theme-picker select{min-width:88px;padding:8px 4px}.cover{grid-template-columns:1fr;margin:20px 0 30px}.cover svg{height:auto;min-height:0;margin-top:-22px}.intro{padding:26px 23px 10px}.intro p{font-size:15px}.topics{column-gap:16px}.topic{padding:15px 0}.topic b{font-size:15px}.topic .num{display:none}footer{gap:5px}.filters input{order:3;flex:1 0 100%}.filters select{max-width:100%;flex:auto;padding:8px 4px}.lead article{padding:18px}}
 @media(min-width:651px) and (max-width:1100px){.cover svg{mask-image:linear-gradient(to right,transparent,#000 22%)}.intro{padding-right:16px}}
 @media(max-width:650px){.cover svg{margin-top:0}.topic .small{font-size:12px}.filters{display:grid;grid-template-columns:1fr 1fr}.filters select{min-width:0;width:100%}.filters input{order:initial;min-width:0;width:100%}.filters button{padding-inline:6px}.filters input,.filters button{grid-column:span 2}.filters button{background:var(--soft);border:0;color:var(--teal)}}
 @media print{body{background:white}.filters,button,.edition a,footer{display:none}.lead{display:block}article{break-inside:avoid}.lead article{background:white}}
@@ -80,7 +89,10 @@ h3{font-size:22px;line-height:1.42}
     </svg>
     <div><h1>AI 前沿简报</h1><div class="en">AI DAILY BRIEF</div></div>
   </div>
-  <div class="time">北京时间 <strong id="cutoff"></strong></div>
+  <div class="reader-tools">
+    <label class="theme-picker" for="theme"><span>主题</span><select id="theme" aria-label="选择主题"><option value="coast">清新</option><option value="dark">深色</option><option value="paper">暖纸</option></select></label>
+    <div class="time">北京时间 <strong id="cutoff"></strong></div>
+  </div>
 </header>
 <section id="empty" hidden>
   <div class="cover">
@@ -116,7 +128,7 @@ h3{font-size:22px;line-height:1.42}
   <div class="topics" id="topics"></div>
 </section>
 <section id="reader" hidden>
-  <div class="edition"><div><h2 id="heading" class="serif"></h2><p id="subtitle" class="small"></p></div><a id="download">阅读 Markdown 原稿 ↗</a></div>
+  <div class="edition"><div><h2 id="heading" class="serif"></h2><p id="subtitle" class="small"></p></div></div>
   <div class="filters">
     <select id="date" aria-label="选择期号"></select>
     <select id="category" aria-label="筛选领域"><option value="">全部领域</option></select>
@@ -137,6 +149,18 @@ const {topics, issues}=JSON.parse(byId("data").textContent);
 const el=(tag,cls="",value="")=>{
   const node=document.createElement(tag);node.className=cls;node.textContent=value;return node;
 };
+const themePicker=byId("theme");
+const themes=new Set(["coast","dark","paper"]);
+let savedTheme="coast";
+try{savedTheme=localStorage.getItem("ainews-theme")||savedTheme}catch{}
+function applyTheme(name){
+  const theme=themes.has(name)?name:"coast";
+  document.documentElement.dataset.theme=theme;
+  themePicker.value=theme;
+  try{localStorage.setItem("ainews-theme",theme)}catch{}
+}
+themePicker.onchange=()=>applyTheme(themePicker.value);
+applyTheme(savedTheme);
 const descriptions=["模型发布、评测与开放范围","代码工具、工作流与开发平台","新论文、开源权重与框架","硬件、控制与真实场景测试","加速器、推理成本与数据中心","产品落地与实际使用效果","融资、并购与战略合作","法规、标准与生效时间"];
 const count=issues.reduce((n,issue)=>n+issue.items.length,0);
 byId("stats").textContent=issues.length ? "已归档 "+issues.length+" 期 · "+count+" 条动态" : "每期精选 · 附原始来源";
@@ -180,8 +204,6 @@ if(!issues.length){
     const cutoff=issue.through?issue.through.slice(11,16):"07:30";
     byId("cutoff").textContent=keyword?"全部期次":cutoff;
     byId("subtitle").textContent=(keyword?"全部 "+issues.length+" 期":issue.through?issue.after.slice(0,16).replace("T"," ")+" 至 "+issue.through.slice(0,16).replace("T"," "):"截至当日 07:30 的 24 小时")+" · "+rows.length+" 条";
-    byId("download").hidden=!!keyword;
-    byId("download").href="daily/"+issue.date.slice(0,7).replace("-","/")+"/"+key(issue)+".md";
     byId("note").hidden=!!keyword||!issue.note;byId("note").textContent=issue.note||"";
     if(!keyword&&!cat.value&&rows.length){
       section("今日要闻");

@@ -121,6 +121,22 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual([x["edition"] for x in db.recent_issues()], ["evening", "morning"])
         self.assertEqual(len(digest.brief(day, archived, pm)["recent"]), 1)
 
+    def test_conflicting_repeat_publish_is_reported_as_skip(self):
+        root = self.path.parent
+        (root / "reader.html").write_bytes((digest.ROOT / "reader.html").read_bytes())
+        self.enterContext(patch.object(digest, "ROOT", root))
+        self.enterContext(patch.object(service, "ROOT", root))
+        day = date(2026, 1, 2)
+        settings = config.Settings("key", schedule_enabled=False)
+        now = Schedule(settings).slot(day, "morning").end
+        self.enterContext(patch.object(service.feeds, "fetch_entries", return_value=[]))
+        self.enterContext(patch.object(service.llm, "chat_json", return_value={"items": [], "note": "无合格事件"}))
+        self.enterContext(patch.object(service.news, "publish", side_effect=ValueError("该期已发布且稿件不同，保留原稿。请先核对差异")))
+        result = service.generate(True, slot=Schedule(settings).slot(day, "morning"), settings=settings, now=now)
+        self.assertEqual(result["published"]["status"], "skipped")
+        self.assertTrue(result["published"]["already_published"])
+        self.assertEqual(db.recent_jobs()[0]["status"], "skipped")
+
 
 if __name__ == "__main__":
     unittest.main()
