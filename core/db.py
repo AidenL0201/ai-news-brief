@@ -1,0 +1,187 @@
+"""SQLite persistence for web-service runs and generated drafts."""
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+import json
+from pathlib import Path
+import sqlite3
+import threading
+from contextlib import contextmanager
+
+from .editions import issue_key
+ROOT = Path(__file__).resolve().parents[1]
+DB_PATH = ROOT / "ainews.db"
+_LOCK = threading.Lock()
+
+
+@contextmanager
+def connect():
+    conn = sqlite3.connect(DB_PATH, timeout=30)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        yield conn
+    except Exception:
+        conn.rollback()
+        raise
+    else:
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def init() -> None:
+    with _LOCK, connect() as db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS jobs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          issue_date TEXT NOT NULL,
+          status TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          finished_at TEXT,
+          error TEXT,
+          item_count INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS drafts (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+          issue_date TEXT NOT NULL,
+          payload TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_drafts_issue ON drafts(issue_date, created_at DESC);
+        CREATE TABLE IF NOT EXISTS digest_issues (
+          issue_date TEXT PRIMARY KEY,
+          note TEXT NOT NULL DEFAULT '',
+          item_count INTEGER NOT NULL,
+          synced_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS digest_items (
+          issue_date TEXT NOT NULL REFERENCES digest_issues(issue_date) ON DELETE CASCADE,
+          position INTEGER NOT NULL,
+          title TEXT NOT NULL,
+          category TEXT NOT NULL,
+          summary TEXT NOT NULL,
+          impact TEXT NOT NULL,
+          source TEXT NOT NULL,
+          url TEXT NOT NULL,
+          published_at TEXT NOT NULL,
+          evidence TEXT,
+          PRIMARY KEY(issue_date, position)
+        );
+        CREATE INDEX IF NOT EXISTS idx_digest_items_published ON digest_items(published_at DESC);
+        CREATE TABLE IF NOT EXISTS schedule_runs (
+          issue_date TEXT PRIMARY KEY,
+          status TEXT NOT NULL,
+          started_at TEXT NOT NULL,
+          finished_at TEXT,
+          error TEXT
+        );
+        """)
+
+
+def create_job(issue_date: str) -> int:
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with _LOCK, connect() as db:
+        cur = db.execute("INSERT INTO jobs(issue_date,status,created_at) VALUES(?,?,?)", (issue_date, "running", stamp))
+        return int(cur.lastrowid)
+
+
+def save_draft(job_id: int, issue_date: str, payload: dict) -> int:
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with _LOCK, connect() as db:
+        cur = db.execute("INSERT INTO drafts(job_id,issue_date,payload,created_at) VALUES(?,?,?,?)",
+                         (job_id, issue_date, json.dumps(payload, ensure_ascii=False), stamp))
+        return int(cur.lastrowid)
+
+
+def finish_job(job_id: int, status: str, count: int = 0, error: str = "") -> None:
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with _LOCK, connect() as db:
+        db.execute("UPDATE jobs SET status=?, finished_at=?, item_count=?, error=? WHERE id=?",
+                   (status, stamp, count, error[:2000], job_id))
+
+
+def recent_jobs(limit: int = 20) -> list[dict]:
+    with connect() as db:
+        return [dict(row) for row in db.execute(
+            "SELECT id,issue_date,status,created_at,finished_at,error,item_count FROM jobs ORDER BY id DESC LIMIT ?", (limit,)
+        )]
+
+
+def latest_draft(issue_date: str) -> dict | None:
+    with connect() as db:
+        row = db.execute("SELECT id,job_id,issue_date,payload,created_at FROM drafts WHERE issue_date=? ORDER BY id DESC LIMIT 1", (issue_date,)).fetchone()
+    if not row:
+        return None
+    result = dict(row)
+    result["payload"] = json.loads(result["payload"])
+    return result
+
+
+def claim_schedule(issue_date: str, retry_after: int = 600) -> bool:
+    """Claim one issue for the scheduler, retrying old failures safely."""
+    from datetime import date, datetime, timezone
+    now = datetime.now(timezone.utc)
+    stamp = now.isoformat(timespec="seconds")
+    with _LOCK, connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT status, started_at FROM schedule_runs WHERE issue_date=?", (issue_date,)).fetchone()
+        if row is None:
+            db.execute("INSERT INTO schedule_runs(issue_date,status,started_at) VALUES(?,?,?)", (issue_date, "running", stamp))
+            return True
+        if row["status"] == "success":
+            return False
+        try:
+            started = datetime.fromisoformat(row["started_at"])
+        except ValueError:
+            started = now
+        if (now - started).total_seconds() < retry_after:
+            return False
+        db.execute("UPDATE schedule_runs SET status='running', started_at=?, finished_at=NULL, error='' WHERE issue_date=?", (stamp, issue_date))
+        return True
+
+
+def finish_schedule(issue_date: str, status: str, error: str = "") -> None:
+    from datetime import date, datetime, timezone
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with _LOCK, connect() as db:
+        db.execute("UPDATE schedule_runs SET status=?, finished_at=?, error=? WHERE issue_date=?", (status, stamp, error[:2000], issue_date))
+
+
+def sync_issues(issues: list[dict], limit: int = 2, before: date | str | None = None) -> list[str]:
+    """Synchronize the previous archived issues and their rows into SQLite."""
+    selected = sorted(issues, key=issue_key, reverse=True)
+    if before is not None:
+        boundary = str(before)
+        selected = [row for row in selected if issue_key(row) < boundary]
+    selected = selected[:limit]
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with _LOCK, connect() as db:
+        if selected:
+            placeholders = ",".join("?" for _ in selected)
+            db.execute(f"DELETE FROM digest_issues WHERE issue_date NOT IN ({placeholders})", [issue_key(row) for row in selected])
+        for issue in selected:
+            day = issue_key(issue)
+            db.execute("INSERT INTO digest_issues(issue_date,note,item_count,synced_at) VALUES(?,?,?,?) "
+                       "ON CONFLICT(issue_date) DO UPDATE SET note=excluded.note,item_count=excluded.item_count,synced_at=excluded.synced_at",
+                       (day, issue.get("note", ""), len(issue["items"]), stamp))
+            db.execute("DELETE FROM digest_items WHERE issue_date=?", (day,))
+            for position, item in enumerate(issue["items"], 1):
+                db.execute("""INSERT INTO digest_items(issue_date,position,title,category,summary,impact,source,url,published_at,evidence)
+                             VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                           (day, position, item["title"], item["category"], item["summary"], item["impact"],
+                            item["source"], item["url"], item["published_at"], item.get("evidence")))
+    return [issue_key(row) for row in selected]
+
+
+def recent_issues(limit: int = 2) -> list[dict]:
+    with connect() as db:
+        rows = db.execute("SELECT issue_date,note,item_count,synced_at FROM digest_issues ORDER BY issue_date DESC LIMIT ?", (limit,)).fetchall()
+        result = []
+        for row in rows:
+            item_rows = db.execute("SELECT position,title,category,summary,impact,source,url,published_at,evidence FROM digest_items WHERE issue_date=? ORDER BY position", (row["issue_date"],)).fetchall()
+            result.append({"date": row["issue_date"][:10], "edition": "evening" if row["issue_date"].endswith("-evening") else "morning", "note": row["note"], "item_count": row["item_count"], "synced_at": row["synced_at"], "items": [dict(item) for item in item_rows]})
+        return result

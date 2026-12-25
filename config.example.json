@@ -1,0 +1,90 @@
+{
+  "api_key": "",
+  "base_url": "https://api.openai.com/v1",
+  "model": "gpt-4o-mini",
+  "timeout": 120,
+  "host": "127.0.0.1",
+  "port": 8080,
+  "auth_token": "",
+  "news_sources": [
+    {
+      "id": "openai",
+      "name": "OpenAI News",
+      "url": "https://openai.com/news/rss.xml",
+      "enabled": true
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic News",
+      "url": "https://www.anthropic.com/news/rss.xml",
+      "enabled": true
+    },
+    {
+      "id": "deepmind",
+      "name": "Google DeepMind",
+      "url": "https://deepmind.google/discover/blog/rss.xml",
+      "enabled": true
+    },
+    {
+      "id": "huggingface",
+      "name": "Hugging Face",
+      "url": "https://huggingface.co/blog/feed.xml",
+      "enabled": true
+    },
+    {
+      "id": "mit-tech-review",
+      "name": "MIT Technology Review",
+      "url": "https://www.technologyreview.com/feed/",
+      "enabled": true
+    }
+  ],
+  "notifications": [
+    {
+      "id": "feishu-main",
+      "type": "feishu",
+      "enabled": false,
+      "webhook": "",
+      "secret": "",
+      "template": "focus"
+    },
+    {
+      "id": "dingtalk-main",
+      "type": "dingtalk",
+      "enabled": false,
+      "webhook": "",
+      "secret": ""
+    },
+    {
+      "id": "wecom-main",
+      "type": "wecom",
+      "enabled": false,
+      "webhook": ""
+    },
+    {
+      "id": "slack-main",
+      "type": "slack",
+      "enabled": false,
+      "webhook": ""
+    },
+    {
+      "id": "discord-main",
+      "type": "discord",
+      "enabled": false,
+      "webhook": ""
+    },
+    {
+      "id": "generic-webhook",
+      "type": "webhook",
+      "enabled": false,
+      "webhook": ""
+    }
+  ],
+  "schedule": {
+    "enabled": false,
+    "mode": "morning",
+    "morning_time": "08:00",
+    "evening_time": "18:00",
+    "timezone": "Asia/Shanghai",
+    "publish": true
+  }
+}

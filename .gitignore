@@ -1,0 +1,16 @@
+config.json
+__pycache__/
+*.pyc
+ainews.db
+.notify/
+ainews.db-*
+.feishu/
+feishu.local.json
+config.local.json
+.env
+.env.*
+*.secret
+*.secrets
+*.db
+*.db-*
+notify.local.json

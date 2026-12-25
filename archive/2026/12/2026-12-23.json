@@ -1,0 +1,117 @@
+{
+  "date": "2026-12-23",
+  "items": [
+    {
+      "category": "大模型与多模态",
+      "impact": "可以先试批量提取和分类。月之暗面称，处理复杂任务时 K3.1 Pro 仍有优势，Flash 的 API 和权重计划未来几周开放。",
+      "published_at": "2026-12-22T10:04:00+08:00",
+      "source": "月之暗面",
+      "summary": "Kimi K3.2 Flash 支持 100 万 token 上下文，可直接读图片和视频，正陆续进入 Kimi Work、Kimi Code、网页和 App。",
+      "title": "Kimi 首款 Flash 模型开始推送",
+      "url": "https://www.kimi.ai/blog/kimi-k3-2-flash",
+      "evidence": "https://aidchot.com/items/syk5gs46z7a0e20kcifv9zrsz"
+    },
+    {
+      "category": "芯片与算力",
+      "impact": "工程师可让模型根据仿真报告反复修改电路。团队尚未完成先进工艺下的整芯片流片签核。",
+      "published_at": "2026-12-22T12:11:34+08:00",
+      "source": "MiniMax",
+      "summary": "MiniMax 宣布与四家国产芯片设计软件企业合作。团队称，M4 调用七款工具，从电路代码做到物理版图，原型通过两类 FPGA 验证。",
+      "title": "MiniMax 用 M4 设计百万门级加速器",
+      "url": "https://www.minimax.cn/blog/eda-chip-design"
+    },
+    {
+      "category": "开源与研究",
+      "impact": "在 OpenAI 内部，涉及模型推理的研究任务须先有获批的安全评估覆盖，系统会自动拦截超出批准范围的任务。",
+      "published_at": "2026-12-22T20:00:00+08:00",
+      "source": "OpenAI 研究团队",
+      "summary": "OpenAI 公开了一份删节版训练安全评估，并披露曾暂停大规模智能体协作实验近六周，复测后才逐步恢复。",
+      "title": "OpenAI 披露为何暂停大规模智能体实验",
+      "url": "https://openai.com/index/openai-safety-cases-update/"
+    },
+    {
+      "category": "机器人与具身智能",
+      "impact": "酒店若要从送物扩展到整理毛巾，需考虑选配三指手的成本，以及抓取失败时由谁接手。",
+      "published_at": "2026-12-22T13:01:05+08:00",
+      "source": "爱范儿原文",
+      "summary": "爱范儿介绍了自变量新发布的轮式双臂机器人「椰仔」。它搭载 WALL-B，可通过 60 厘米宽的门，双臂协同最大负载 6 公斤。",
+      "title": "「椰仔」如何在客房里取放物品",
+      "url": "https://www.ifanr.com/1703310",
+      "evidence": "https://x2robot.com/product/xcocobot"
+    },
+    {
+      "category": "开源与研究",
+      "impact": "本地部署还要算上系统内存和 SSD。仅必需的查找表就占 110.60 GB，下载主模型并不够。",
+      "published_at": "2026-12-23T04:44:38+08:00",
+      "source": "ISTA-DASLab 模型卡",
+      "summary": "ISTA-DASLab 发布了针对 DeepSeek V4.1 Flash 1214 的三套 GGUF 文件。团队称配合 Strata 可用 12 GB 显存运行，最小一套仍占 214.44 GB 磁盘。",
+      "title": "DeepSeek V4.1 Flash 有了三档社区量化版",
+      "url": "https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF",
+      "evidence": "https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF/commit/e3b40f1c249b5dc025d807101283a0dff84183bc"
+    },
+    {
+      "category": "行业应用",
+      "impact": "驾驶员可用自然语言调节空调、查找目的地。混合架构可在断网时维持对话，其他车型将分批跟进。",
+      "published_at": "2026-12-23T00:00:00+08:00",
+      "source": "Google Cloud",
+      "summary": "Google 公布新一代安吉星助手的集成方案，首款搭载车型为 2027 款凯迪拉克 LYRIQ。",
+      "title": "通用汽车将把 Gemini 接入安吉星",
+      "url": "https://blog.google/innovation-and-ai/infrastructure-and-cloud/google-cloud/gm-onstar-gemini-cadillac-lyriq/"
+    },
+    {
+      "category": "行业应用",
+      "impact": "分析师可先按营收增速和利润率筛选公司，再沿引用核对原始披露，减少在多份财报之间切换。",
+      "published_at": "2026-12-23T03:00:00+08:00",
+      "source": "OpenAI 产品公告",
+      "summary": "OpenAI 更新金融服务版，引入 LSEG 一致预期和 Grata 私营公司数据，并改进财报检索。",
+      "title": "ChatGPT 金融版新增公司筛选器",
+      "url": "https://openai.com/index/chatgpt-financial-services-updates/"
+    },
+    {
+      "category": "智能体与编程",
+      "impact": "企业验收智能体时也可分开记录漏做和越权。例如，生成了正确的邮件却擅自发送，仍是一次越权。",
+      "published_at": "2026-12-23T03:20:00+08:00",
+      "source": "Google DeepMind 访谈",
+      "summary": "负责后训练的 Melvin Johnson 介绍，团队每天做盲测，把暴露的问题转成训练任务，并分别追踪过早放弃和擅自扩大范围。",
+      "title": "Google 披露 Gemini 如何衡量智能体越界",
+      "url": "https://blog.google/innovation-and-ai/models-and-research/google-deepmind/gemini-post-training-qa-melvin-johnson/"
+    },
+    {
+      "category": "芯片与算力",
+      "impact": "这次测试多用了约 40% 的推理 token。部署团队要同时看准确率、时延和单次成本。",
+      "published_at": "2026-12-22T13:08:06+08:00",
+      "source": "SGLang 发布说明",
+      "summary": "SGLang 1.0.1 可在推理时重复运行模型中间层。项目方报告，gpt-oss-20b 在低推理强度下的 AIME 2025 得分提高 7.6 分。",
+      "title": "SGLang 新增无需重训的推理选项",
+      "url": "https://github.com/sgl-project/sglang/releases/tag/v1.0.1"
+    },
+    {
+      "category": "智能体与编程",
+      "impact": "开发者可让智能体持续工作到验证结果，再把完整记录交给同事复核。",
+      "published_at": "2026-12-22T18:06:34+08:00",
+      "source": "OpenCode 发布说明",
+      "summary": "OpenCode 2.6.7 在更多兼容的 Responses API 模型上开放持续执行，还能导出 Markdown 或 JSON 会话记录。",
+      "title": "OpenCode 扩大持续执行模式的支持范围",
+      "url": "https://github.com/anomalyco/opencode/releases/tag/v2.6.7"
+    },
+    {
+      "category": "智能体与编程",
+      "impact": "对自动写日报、更新表格的用户，这有助于降低重复写入风险。该版本仍在测试。",
+      "published_at": "2026-12-23T00:56:09+08:00",
+      "source": "OpenClaw 发布说明",
+      "summary": "OpenClaw 2026.12.21-beta.1 可按对话暂停或恢复自动化。重启后已停止的任务会保持停止，中断重试也会跳过已报告完成的写入。",
+      "title": "OpenClaw 测试版改进定时任务恢复",
+      "url": "https://github.com/openclaw/openclaw/releases/tag/v2026.12.21-beta.1"
+    },
+    {
+      "category": "智能体与编程",
+      "impact": "批量改图的团队可以把每次修改关联到原始请求，也更容易追踪不同流程的成本。",
+      "published_at": "2026-12-23T03:29:29+08:00",
+      "source": "OpenAI Python SDK",
+      "summary": "OpenAI Python SDK 3.75.0 可用已保存的请求编号或图片引用发起编辑，还能按模型系列和 API 来源筛选费用。",
+      "title": "OpenAI Python 工具包支持按请求编号改图",
+      "url": "https://github.com/openai/openai-python/releases/tag/v3.75.0"
+    }
+  ],
+  "note": "时间均为北京时间。「椰仔」标注爱范儿原文刊发时间，厂商只披露了发布日。"
+}

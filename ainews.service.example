@@ -1,0 +1,15 @@
+[Unit]
+Description=AI News digest web service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/ainews
+ExecStart=/usr/bin/python3 -X utf8 /opt/ainews/app.py
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

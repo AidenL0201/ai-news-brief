@@ -1,0 +1,102 @@
+{
+  "date": "2026-12-25",
+  "items": [
+    {
+      "category": "大模型与多模态",
+      "impact": "付费用户可在桌面端和网页端把音频制作纳入同一工作流，游戏、视频和交互原型的制作门槛下降。现阶段主要依据厂商公告和演示，独立音质评测尚未见到。",
+      "published_at": "2026-12-24T11:31:04+08:00",
+      "source": "OpenAI Developer Community",
+      "summary": "OpenAI 开发者社区公告称，ChatGPT 与 Codex 现在可调用专用声音模型，生成并分层处理音效、环境声、器乐和语音。公告还称 GPT-6.3 Astra 可结合场景中的视觉和声音线索同步细化结果。",
+      "title": "OpenAI 把高保真声音生成接入 ChatGPT 和 Codex",
+      "url": "https://community.openai.com/t/sound-generation-in-chatgpt-and-codex/1447015",
+      "evidence": "https://help.openai.com/en/articles/20001764-generating-sound-in-chatgpt-and-codex"
+    },
+    {
+      "category": "大模型与多模态",
+      "impact": "开放权重和官方部署配方让长上下文、多模态和工具调用更容易进入自建推理环境。项目页中的基准和能力描述属于厂商自测，不能等同于独立复现结果。",
+      "published_at": "2026-12-24T16:06:11+08:00",
+      "source": "Tencent Hunyuan GitHub",
+      "summary": "腾讯混元项目在 GitHub 更新 Hy4.1 flash，项目页称其总参数约 220B、每 token 激活约 11.3B，原生支持文本与图像输入，上下文窗口最高 1M token，并同时提供 INT4 版本。",
+      "title": "腾讯发布 Hy4.1 flash 开放权重模型",
+      "url": "https://github.com/Tencent-Hunyuan/Hy4.1-flash/commit/189a3d0caeb93841d0886973ec85d5ef7faedb46",
+      "evidence": "https://huggingface.co/tencent/Hy4.1-flash"
+    },
+    {
+      "category": "机器人与具身智能",
+      "impact": "如果跨本体迁移效果成立，具身智能团队可以把操作策略当作服务接入，减少为每种机器人单独训练的工作量。当前证据仍以厂商发布和演示为主，尚无独立验证。",
+      "published_at": "2026-12-24T12:16:22+08:00",
+      "source": "Light Origins",
+      "summary": "Light Origins 宣布 LightManip-0，把语言推理与实时物理控制放在同一自回归流中，并称其 API 已上线，可面向不同机器人、任务和环境直接调用。",
+      "title": "Light Origins 推出 LightManip-0，主打跨机器人零样本操作",
+      "url": "https://www.lightorigins.com/blog/lightmanip-0",
+      "evidence": "https://x.com/LightOrigins_/status/2135952698851865085"
+    },
+    {
+      "category": "芯片与算力",
+      "impact": "芯片厂商在机器人整机定型前介入，说明人形机器人正在从单纯采购通用器件转向软硬件协同设计。合作仍处于研究和试用阶段，没有公布量产芯片或工厂部署时间表。",
+      "published_at": "2026-12-24T10:00:00+08:00",
+      "source": "ATOM / PR TIMES",
+      "summary": "ATOM 与 Renesas 签署备忘录，研究用于 AI 推理控制、关节电机、传感器信号、通信和电源管理的芯片，并评估把 ATOM 人形机器人用于 Renesas 半导体工厂的物料搬运和设备检查。",
+      "title": "Renesas 与 ATOM 合作开发人形机器人芯片并试用工厂",
+      "url": "https://prtimes.jp/main/html/rd/p/000000011.000172692.html",
+      "evidence": "https://www.reuters.com/technology/renesas-robotics-startup-atom-agree-develop-humanoid-robot-chips-2026-12-24/"
+    },
+    {
+      "category": "智能体与编程",
+      "impact": "使用该 SDK 构建长流程、多代理和沙箱任务的开发者可以减少恢复路径中的状态错误，安全检查也更容易按输入形态配置。这是工程版本更新，不能视为新模型发布。",
+      "published_at": "2026-12-24T16:30:07+08:00",
+      "source": "OpenAI Agents SDK GitHub",
+      "summary": "OpenAI Agents SDK for Python 0.30.0 增加初始 guardrail 的输入格式配置，并修复挂起 handoff 恢复、会话压缩、待审批恢复和沙箱清理等问题。",
+      "title": "OpenAI Agents SDK for Python 0.30.0 发布",
+      "url": "https://github.com/openai/openai-agents-python/releases/tag/v0.30.0"
+    },
+    {
+      "category": "机器人与具身智能",
+      "impact": "合作把感知、边缘推理、导航和量产工程放进同一项目，目标是缩短 Physical AI 从样机到量产的链路。2027 年量产和日本上市仍是计划，公告没有给出已交付数量。",
+      "published_at": "2026-12-24T15:39:00+08:00",
+      "source": "Primax Electronics / PR Newswire",
+      "summary": "Primax 与 Foxconn Technology 宣布战略合作，Primax 提供 AI Sensor Fusion、感知、Edge AI 和机器人系统集成，Foxconn Technology 负责制造。双方计划在 2027 年把搭载台湾开发 AI 芯片的台湾设计制造服务机器人推向日本餐饮场景。",
+      "title": "Primax 与 Foxconn Technology 联手推进台湾制造服务机器人",
+      "url": "https://www.prnewswire.com/news-releases/primax-and-foxconn-technology-establish-strategic-collaboration-to-bring-taiwanese-service-robots-to-the-japanese-market-302974718.html",
+      "evidence": "https://www.primax.com.tw/en/news/primax-and-foxconn-technology"
+    },
+    {
+      "category": "行业应用",
+      "impact": "低速无人车的安全执行层可以直接复用乘用车量产验证过的制动技术，降低整车厂的集成和量产门槛。响应时间、可靠性和已量产车型信息来自厂商披露，仍需第三方或监管数据核验。",
+      "published_at": "2026-12-24T16:52:00+08:00",
+      "source": "Leekr Technology / PR Newswire",
+      "summary": "Leekr Technology 发布面向低速自动驾驶 OEM 的汽车级线控制动方案，DHB-P 采用完全解耦液压架构，厂商称制动响应低于 150 毫秒，覆盖机场行李牵引车、无人物流车、自动清扫车和商用割草机。",
+      "title": "Leekr 将汽车级线控制动推向低速无人车",
+      "url": "https://www.prnewswire.com/news-releases/leekr-technology-advances-commercial-deployment-of-low-speed-autonomous-vehicles-with-automotive-grade-brake-by-wire-302974732.html",
+      "evidence": "https://www.leekr-chassis.com/"
+    },
+    {
+      "category": "开源与研究",
+      "impact": "腾讯模型发布后，社区运行时在同一天补上本地推理适配，拥有消费级 GPU 或多种后端的开发者更快获得自托管选项。该版本属于预发布构建，兼容性仍需按硬件和量化方案验证。",
+      "published_at": "2026-12-24T21:02:10+08:00",
+      "source": "ggml-org / llama.cpp",
+      "summary": "llama.cpp 的 b13688 预发布版本加入 GLM-5.4 文本模型加载与推理支持，并处理共享层、稀疏注意力和多序列解码路径。",
+      "title": "llama.cpp 增加 GLM-5.4 文本模型支持",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/tag/b13688",
+      "evidence": "https://github.com/Tencent-Hunyuan/Hy4.1-flash"
+    },
+    {
+      "category": "开源与研究",
+      "impact": "本地或边缘部署的视频理解服务可以更直接地接入现有 API 形态，减少把视频先转成帧或外部服务的工程拼接。它仍是高频预发布构建，性能和模型覆盖面尚未形成稳定版本承诺。",
+      "published_at": "2026-12-25T07:19:03+08:00",
+      "source": "ggml-org / llama.cpp",
+      "summary": "llama.cpp b13707 预发布版本新增服务端通过 vllm-d3 在 /v1/systemone 读取视频的路径，同日的连续构建还覆盖 Intel Xe2 协同矩阵和多模态文本切分等改动。",
+      "title": "llama.cpp 为 vLLM-D3 增加视频输入服务端读取支持",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/tag/b13707"
+    },
+    {
+      "category": "开源与研究",
+      "impact": "开发者和采购方多了一个近期代码能力的外部参照，可以用来观察模型在独立测试中的相对变化。该分数依赖评测平台自己的题集、评分和时间点，不能直接外推到所有真实项目。",
+      "published_at": "2026-12-25T02:08:00+08:00",
+      "source": "Artificial Analysis",
+      "summary": "Artificial Analysis 的更新显示，DeepRSI v1.1 在其 AI coding benchmark 上达到 94.2%，高于同页列出的 Gemini Helium 3 Pro 93.8%。这是独立平台的评测更新，不是模型厂商的新版本发布。",
+      "title": "独立评测平台发布 DeepRSI v1.1 编程评测结果",
+      "url": "https://artificialanalysis.ai/articles/deeprsi-v1-1"
+    }
+  ]
+}
