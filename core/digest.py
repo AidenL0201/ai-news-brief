@@ -232,9 +232,14 @@ def publish(draft: Path, now: datetime) -> dict:
     if datetime.fromisoformat(issue["through"]) > now:
         raise ValueError("该期尚未到截稿时间")
     archive = issue_path(day, "archive", edition)
+    replaced_empty = False
     if previous is not None:
         if issue != {**expected, "edition": edition, **previous}:
-            raise ValueError("该期已发布且稿件不同，保留原稿。请先核对差异")
+            if previous.get("items") == [] and issue.get("items"):
+                write_file(archive, json.dumps(issue, ensure_ascii=False, indent=2) + "\n")
+                replaced_empty = True
+            else:
+                raise ValueError("该期已发布且稿件不同，保留原稿。请先核对差异")
     else:
         history = list(recent(day, issues, edition))
         titles = {title_key(r["title"]): r["date"] for r in history}
@@ -246,7 +251,7 @@ def publish(draft: Path, now: datetime) -> dict:
         write_file(archive, json.dumps(issue, ensure_ascii=False, indent=2) + "\n", new=True)
     rebuild(load_issues())
     due = plan.latest(now, scheduled=True)
-    if previous is not None or (key != plan.latest(now).key and (not due or key != due.key)):
+    if (previous is not None and not replaced_empty) or (key != plan.latest(now).key and (not due or key != due.key)):
         delivery = {"status": "skipped"}
     else:
         delivery = notify.deliver(ROOT, issue)
