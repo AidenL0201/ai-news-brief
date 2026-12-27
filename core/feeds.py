@@ -4,9 +4,11 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
+from http.client import HTTPException
 import gzip
 import json
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 from time import sleep
 from urllib.parse import quote, urlsplit
 from urllib.error import HTTPError, URLError
@@ -14,9 +16,8 @@ from urllib.request import Request, urlopen
 import re
 import xml.etree.ElementTree as ET
 
+from . import trending
 from .editions import CN
-
-
 from .config import DEFAULT_NEWS_SOURCES
 from .digest import url_key
 
@@ -75,6 +76,8 @@ def _is_x_profile(url: str) -> bool:
 
 
 def _kind(spec: dict) -> str:
+    if trending.is_board(spec):
+        return trending.KIND
     kind = spec.get("kind") or ""
     if kind:
         return kind
@@ -234,7 +237,7 @@ def _safe_error(exc: Exception) -> str:
     if isinstance(exc, FeedError):
         return str(exc)
     if isinstance(exc, HTTPError):
-        if exc.code == 429:
+        if exc.code == 429 or (exc.code == 403 and exc.headers and exc.headers.get("X-RateLimit-Remaining") == "0"):
             return "rate_limited"
         return f"http_{exc.code}"
     if isinstance(exc, ET.ParseError):
@@ -259,6 +262,68 @@ def _github(url, since, until):
     return rows
 
 
+_FETCH_ERRORS = (OSError, HTTPException, ET.ParseError, ValueError, KeyError, TypeError, AttributeError, OverflowError)
+
+
+def fetch_board(spec):
+    """Fetch the ranking alone. A board refresh never creates news candidates."""
+    report = dict(id=spec["id"], name=spec["name"], kind=trending.KIND, count=0,
+                  attempted_at=datetime.now(CN).isoformat())
+    try:
+        board = trending.normalize(spec)
+        report["board_url"] = board["url"]
+        html = _request_bytes(board["url"]).decode("utf-8", errors="replace")
+        try:
+            items, malformed = trending.parse(html, board["language"])
+        except trending.UnknownLanguage as exc:
+            raise FeedError("unknown_language") from exc
+        except ValueError as exc:
+            raise FeedError("invalid_trending_page") from exc
+        limit = min(50, spec["max_items"])
+        report.update(ok=True, trending=dict(
+            url=board["url"], since=board["since"], language=board["language"],
+            fetched_at=datetime.now(CN).isoformat(timespec="seconds"),
+            items=[row for row in items if row["rank"] <= limit], malformed=malformed))
+        if malformed:
+            report["warning"] = "incomplete_ranking"
+    except _FETCH_ERRORS as exc:
+        report.update(ok=False, error=_safe_error(exc))
+    return report
+
+
+def _trending_releases(spec, releases_for):
+    report = fetch_board(spec)
+    if not report["ok"]:
+        return [], report
+    board = report["trending"]
+    rows, failures = [], {}
+    checks = [(item, releases_for(f"https://api.github.com/repos/{item['repo']}/releases"))
+              for item in board["items"]]
+    for item, future in checks:
+        repo = item["repo"]
+        try:
+            releases = future.result()
+        except _FETCH_ERRORS as exc:
+            failures[repo] = _safe_error(exc)
+            continue
+        for release in releases:
+            try:
+                link = release["url"]
+                url_key(link)
+                if not link.casefold().startswith(f"https://github.com/{repo}/releases/tag/".casefold()):
+                    raise ValueError
+            except (ValueError, TypeError, AttributeError):
+                failures[repo] = "invalid_links"
+                continue
+            # Copy the release because another channel may track the same repository.
+            info = dict(repo=repo, rank=item["rank"], since=board["since"],
+                        language=board["language"], stars_period=item["stars_period"])
+            rows.append(dict(release, title=f"{repo} · {release['title']}", trending=info))
+    if failures:
+        report.update(upstream_errors=len(failures), release_errors=failures)
+    return rows, report
+
+
 def _ordered(rows, watched):
     """Give each author a first pass before filling spare slots with more posts."""
     seen = {}
@@ -274,7 +339,7 @@ def _ordered(rows, watched):
     return rows
 
 
-def _fetch_source(spec, since, until, watched):
+def _fetch_source(spec, since, until, watched, releases_for):
     url, kind = spec["url"], _kind(spec)
     meta = {}
     if urlsplit(url).scheme not in {"https", "http"}:
@@ -283,8 +348,10 @@ def _fetch_source(spec, since, until, watched):
         rows = _fetch_x_entries(url, since, until)
     elif kind == "json_x":
         rows, meta = _fetch_json_x_entries(url, since, until)
+    elif kind == trending.KIND:
+        rows, meta = _trending_releases(spec, releases_for)
     elif kind == "github":
-        rows = _github(url, since, until)
+        rows = releases_for(url).result()
     elif kind in {"rss", "release"}:
         rows = _fetch_xml_entries(url, since, until)
     else:
@@ -312,15 +379,25 @@ def fetch_entries(sources, since: datetime, until: datetime, limit: int = 80, *,
     watched = {urlsplit(s["url"]).path.strip("/").lower(): s for s in specs if _kind(s) == "x"}
     groups = []
     reports = []
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        futures = [pool.submit(_fetch_source, s, since, until, watched) for s in specs]
+    # Share a bounded set of release requests across fixed sources and overlapping boards.
+    pending = {}
+    lock = Lock()
+    with ThreadPoolExecutor(max_workers=3) as github, ThreadPoolExecutor(max_workers=6) as pool:
+        def releases_for(url):
+            with lock:
+                if url not in pending:
+                    pending[url] = github.submit(_github, url, since, until)
+                return pending[url]
+
+        futures = [pool.submit(_fetch_source, s, since, until, watched, releases_for) for s in specs]
         for spec, future in zip(specs, futures):
             report = dict(id=spec["id"], name=spec["name"], kind=_kind(spec), count=0)
             try:
                 found, meta = future.result()
-                report.update(ok=True, **meta)
+                report.update(meta)
+                report.setdefault("ok", True)
                 groups.append((spec, report, iter(found)))
-            except (OSError, ET.ParseError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
+            except _FETCH_ERRORS as exc:
                 report.update(ok=False, error=_safe_error(exc))
             reports.append(report)
 

@@ -95,7 +95,7 @@ def view(root):
                    has_key=bool(settings.api_key), env_key=bool(os.getenv("AI_NEWS_API_KEY"))),
         news_sources=[dict(id=s.get("id") or f"rss-{i}", name=s.get("name") or s["url"],
                            url=s["url"], enabled=config._as_bool(s.get("enabled"), True),
-                           **{key: s[key] for key in ("kind", "tier", "priority", "max_items") if key in s})
+                           **{key: s[key] for key in ("kind", "tier", "priority", "max_items", "since", "language") if key in s})
                       for i, s in enumerate(sources, 1)],
         source_pool=dict(enabled=settings.source_pool_enabled,
                          max_candidates=settings.source_pool_max_candidates,

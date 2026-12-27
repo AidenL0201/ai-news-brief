@@ -8,10 +8,12 @@ from pathlib import Path
 import tempfile
 from urllib.parse import urlsplit
 
+from . import trending
+
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = ROOT / "config.json"
 DEFAULT_NEWS_SOURCES = tuple(json.loads(Path(__file__).with_name("sources.json").read_text(encoding="utf-8")))
-SOURCE_KINDS = ("rss", "release", "github", "json_x", "x")
+SOURCE_KINDS = ("rss", "release", "github", trending.KIND, "json_x", "x")
 TIERS = ("official", "release", "priority_x", "curated_x", "analysis", "custom")
 INTERESTS = ("Codex 和 AI 编程", "智能体与开发工具", "模型新能力和实际用法", "产品上线、价格和使用额度")
 AVOID = ("日常闲聊和营销预告", "无实质变化的版本更新", "无产品进展的投融资消息")
@@ -100,7 +102,7 @@ def _source_items(raw_sources):
     for i, source in enumerate(raw_sources, 1):
         if not isinstance(source, dict) or not isinstance(source.get("url"), str) or not source["url"].strip():
             raise ValueError(f"第 {i} 个来源缺少地址")
-        item = dict(source)
+        item = trending.normalize(source) if trending.is_board(source) else dict(source)
         item["enabled"] = _as_bool(item.get("enabled"), True)
         item["id"] = str(item.get("id") or f"rss-{i}")
         item["name"] = str(item.get("name") or urlsplit(item["url"]).hostname or item["id"])
@@ -211,6 +213,17 @@ def source_options(item: dict, source: dict):
                 raise ValueError(f"未知的来源 {key}")
             else:
                 item[key] = value
+    if trending.is_board(item):
+        spec = dict(item)
+        for key in ("since", "language"):
+            if key in source:
+                spec[key] = source[key]
+            else:
+                spec.pop(key, None)
+        item.update(trending.normalize(spec))
+    else:
+        item.pop("since", None)
+        item.pop("language", None)
     for key, low, high in (("priority", 0, 100), ("max_items", 1, 50)):
         if key not in source:
             continue

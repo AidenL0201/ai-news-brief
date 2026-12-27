@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>AI 前沿简报</title>
 <script>try{const theme=localStorage.getItem("ainews-theme");if(["coast","dark","paper"].includes(theme))document.documentElement.dataset.theme=theme}catch{}</script>
 <style>
@@ -31,6 +31,10 @@ h1{font-size:clamp(23px,3vw,34px);line-height:1.15;letter-spacing:.02em}
 .eyebrow,.num{color:var(--accent)}
 .small,footer,.meta{font-size:13px;color:var(--gray)}
 footer{margin-top:40px;padding:18px 0 34px;border-top:1px solid var(--rule);flex-wrap:wrap}
+.views{display:flex;gap:26px;border-bottom:1px solid var(--rule)}
+.views a{padding:12px 0 10px;color:var(--gray);text-decoration:none;font-size:15px;font-weight:600;border-bottom:3px solid transparent}
+.views a[aria-current],.views a:hover{color:var(--teal);border-color:currentColor}
+@media print{.views{display:none}}
 .reader-tools{justify-content:flex-end;flex-wrap:wrap;gap:10px}
 .theme-picker{display:flex;align-items:center;gap:8px;color:var(--gray);font-size:13px}
 .theme-picker select{min-width:100px}
@@ -94,6 +98,14 @@ h3{font-size:22px;line-height:1.42}
     <div class="time">北京时间 <strong id="cutoff"></strong></div>
   </div>
 </header>
+<nav class="views" aria-label="阅读栏目">
+  <a id="news-link" href="#brief" aria-current="page">每日简报</a>
+  <a id="board-link" href="#trending">GitHub 热榜</a>
+</nav>
+<div id="board-view" hidden>
+__TRENDING_VIEW__
+</div>
+<div id="brief-view">
 <section id="empty" hidden>
   <div class="cover">
     <div class="intro">
@@ -139,16 +151,42 @@ h3{font-size:22px;line-height:1.42}
   <div id="results" aria-live="polite"></div>
   <button id="more" hidden>再看 30 条</button>
 </section>
+</div>
 <footer><span>AI 前沿简报　/　中文简报</span><span id="stats"></span></footer>
 </main>
 <script type="application/json" id="data">__NEWS_DATA__</script>
 <script>
 "use strict";
 const byId=id=>document.getElementById(id);
-const {topics, issues}=JSON.parse(byId("data").textContent);
+const {topics, issues, boards}=JSON.parse(byId("data").textContent);
 const el=(tag,cls="",value="")=>{
   const node=document.createElement(tag);node.className=cls;node.textContent=value;return node;
 };
+async function switchView(){
+  const showBoard=location.hash==="#trending";
+  byId("brief-view").hidden=showBoard;
+  byId("board-view").hidden=!showBoard;
+  document.querySelector(".time").hidden=showBoard||!issues.length;
+  byId("stats").hidden=showBoard;
+  byId(showBoard?"board-link":"news-link").setAttribute("aria-current","page");
+  byId(showBoard?"news-link":"board-link").removeAttribute("aria-current");
+  if(!showBoard)return;
+  if(location.protocol==="file:"){
+    githubBoard(boards);
+    return;
+  }
+  try{
+    const response=await fetch("/api/trending",{credentials:"omit",cache:"no-store"});
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    if(!Array.isArray(data.boards))throw Error();
+    githubBoard(data.boards);
+  }catch{
+    githubBoard(boards,false,"无法连接热榜服务，当前为离线快照。");
+  }
+}
+window.addEventListener("hashchange",switchView);
+switchView();
 const themePicker=byId("theme");
 const themes=new Set(["coast","dark","paper"]);
 let savedTheme="coast";

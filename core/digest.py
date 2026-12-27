@@ -13,7 +13,7 @@ import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from . import db, feishu
-from . import notify, config
+from . import notify, config, trending
 from .editions import CN, DAY, Schedule, issue_key, title, LABELS
 from .feishu_card import prepare, TEMPLATES
 
@@ -199,15 +199,24 @@ def write_file(path: Path, text: str, *, new: bool = False):
         temp.unlink(missing_ok=True)
 
 
-def rebuild(issues: list[dict]) -> None:
+def with_trending_view(template):
+    fragment = (Path(__file__).parent / "templates" / "trending.html").read_text(encoding="utf-8")
+    return template.replace("__TRENDING_VIEW__", fragment)
+
+
+def write_reader(issues: list[dict], boards: list[dict]) -> None:
     template = (ROOT / "reader.html").read_text(encoding="utf-8-sig")
     if template.count("__NEWS_DATA__") != 1:
         raise ValueError("阅读页模板缺少唯一的数据占位符")
-    payload = json.dumps({"topics": TOPICS, "issues": issues}, ensure_ascii=False)
-    page = template.replace("__NEWS_DATA__", payload.replace("<", r"\u003c"))
+    payload = json.dumps({"topics": TOPICS, "issues": issues, "boards": boards}, ensure_ascii=False)
+    page = with_trending_view(template).replace("__NEWS_DATA__", payload.replace("<", r"\u003c"))
+    write_file(ROOT / "index.html", page)
+
+
+def rebuild(issues: list[dict]) -> None:
     for issue in issues:
         write_file(issue_path(date.fromisoformat(issue["date"]), "daily", issue.get("edition", "morning")), markdown(issue))
-    write_file(ROOT / "index.html", page)
+    write_reader(issues, trending.public_boards(config.load_settings()))
 
 
 def publish(draft: Path, now: datetime) -> dict:
@@ -308,6 +317,7 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     info = commands.add_parser("brief", help="获取最近一期截稿窗口、分类和历史去重记录")
     info.add_argument("--date", type=date.fromisoformat, help="指定期号 YYYY-MM-DD")
+    commands.add_parser("trending", help="仅刷新 GitHub 热榜及离线阅读页")
     commands.add_parser("collect", help="只采集当期新闻池，不调用模型")
     pool = commands.add_parser("pool", help="查看当期新闻池及最近批次")
     pool.add_argument("--batch", type=int)
@@ -339,6 +349,13 @@ def main():
         name = args.edition or latest.edition
         slot = plan.slot(args.date, name) if args.date else plan.latest(now, edition=name)
         output = brief(slot.day, load_issues(), slot)
+    elif args.action == "trending":
+        from . import service
+        db.init()
+        result = service.refresh_trending()
+        write_reader(load_issues(), result["boards"])
+        output = {"boards": [dict(url=b["url"], count=len(b["items"]), fetched_at=b["fetched_at"])
+                             for b in result["boards"]], "errors": result["errors"], "index": str(ROOT / "index.html")}
     elif args.action in {"collect", "pool", "select"}:
         from . import service
         db.init()
@@ -366,6 +383,8 @@ def main():
         rebuild(issues)
         output = {"issues": len(issues), "index": str(ROOT / "index.html")}
     print(json.dumps(output, ensure_ascii=False, indent=2))
+    if args.action == "trending" and output["errors"]:
+        sys.exit(1)
     if args.action == "feishu" and args.operation == "send" and output["feishu"]["status"] not in ("sent", "already_sent"):
         sys.exit(1)
     if args.action == "notify" and args.operation == "send" and output["notifications"]["status"] not in ("sent", "already_sent"):

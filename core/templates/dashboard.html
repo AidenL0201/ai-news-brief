@@ -1,11 +1,33 @@
-<!doctype html><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>AI 前沿简报服务</title>
-<style>body{font:15px system-ui;max-width:1100px;margin:32px auto;padding:0 16px;color:#17202a}button{padding:9px 14px;margin-right:8px;cursor:pointer}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.card{border:1px solid #dfe5eb;padding:14px;border-radius:10px}.pool-item{border-top:1px solid #e8edf0;padding:10px 0}.pool-item a{color:#086b57}.muted{color:#6b7280}pre{background:#f5f7f9;padding:12px;white-space:pre-wrap;border-radius:8px}</style>
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width, initial-scale=1"><title>AI 前沿简报服务</title>
+<style>body{font:15px system-ui;max-width:1100px;margin:32px auto;padding:0 16px;color:#17202a}button{padding:9px 14px;margin-right:8px;cursor:pointer}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.card{border:1px solid #dfe5eb;padding:14px;border-radius:10px}.pool-item{border-top:1px solid #e8edf0;padding:10px 0}.pool-item a{color:#086b57}.muted{color:#6b7280}pre{background:#f5f7f9;padding:12px;white-space:pre-wrap;border-radius:8px}
+body{color:#193334;line-height:1.55}
+.card,.pool-item,.muted,pre{overflow-wrap:anywhere;min-width:0}
+button{border:1px solid #b1c9c4;border-radius:6px;color:#086b57;background:#fff;margin-block:4px;font:inherit}
+button:hover{background:#edf6f2}
+button:disabled{opacity:.55;cursor:wait}
+#out:empty{display:none}
+#out{max-height:300px;overflow:auto}
+a{color:#086b57}
+#refresh-board{background:#086b57;border-color:#086b57;color:white;padding:7px 12px}
+#gh-actions{display:flex;gap:8px;align-items:center}
+summary{cursor:pointer;color:#086b57}
+</style>
 <h1>AI 前沿简报服务</h1><p><a href="/admin">管理信息源、模型、通知和定时任务 →</a></p>
 <div class=grid><div class=card><b>当前期号</b><div id=date></div></div><div class=card><b>模型</b><div id=model></div></div><div class=card><b>调度</b><div id=schedule></div></div><div class=card><b>通知</b><div id=notify></div></div></div><p><button onclick="collect()">只采集新闻池</button><button onclick="selectPool()">从当前池生成草稿</button><button onclick="run('/api/generate')">重新采集并生成</button><button onclick="run('/api/publish')">重新采集、生成并发布</button><a href="/reader" style="margin-left:10px">阅读归档</a></p><pre id=out></pre>
+__TRENDING_VIEW__
 <h2>当前新闻池</h2><div id=pool class=card>正在加载…</div>
 <h2>最近任务</h2><div id=jobs></div>
 
 <script>
+const refresh=document.createElement('button')
+refresh.id='refresh-board'
+refresh.textContent='仅刷新热榜'
+refresh.title='仅更新榜单，不生成新闻池批次或草稿'
+refresh.onclick=refreshBoard
+const configure=document.createElement('a')
+configure.href='/admin#trending'
+configure.textContent='配置热榜'
+document.getElementById('gh-actions').append(refresh,configure)
 const show=(id,text)=>document.getElementById(id).textContent=text
 async function get(path,options){
   const r=await fetch(path,options)
@@ -14,17 +36,32 @@ async function get(path,options){
   if(!r.ok)throw Error(data.error)
   return data
 }
+const reason=code=>({
+  unknown_language:'GitHub 未识别该语言',rate_limited:'请求被限流',
+  invalid_trending_page:'无法识别 GitHub 榜单页面',feed_older_than_window_end:'聚合源更新早于截稿时间',
+  incomplete_ranking:'部分仓库无法识别',invalid_releases:'版本数据异常'
+})[code]||code
+async function refreshBoard(){
+  refresh.disabled=true
+  refresh.textContent='刷新中…'
+  try{
+    const data=await get('/api/trending/refresh',{method:'POST',headers:{'X-Ainews-Admin':'1','Content-Type':'application/json'},body:'{}'})
+    githubBoard(data.boards,true)
+    show('out',data.errors.length?data.errors.map(e=>e.name+' · '+reason(e.error)).join('\n'):'已更新热榜，新闻池批次保持不变。')
+  }catch(err){show('out',err.message)}
+  finally{refresh.disabled=false;refresh.textContent='仅刷新热榜'}
+}
 async function loadPool(){
   const data=await get('/api/pool')
   const box=document.getElementById('pool')
   const batch=data.batch
   if(!batch){box.textContent='本期还没有采集批次。';return}
-  const bad=batch.statuses.filter(x=>!x.ok)
+  const bad=batch.statuses.filter(x=>!x.ok||x.warning||x.upstream_errors)
   box.innerHTML=''
   const head=document.createElement('p')
   head.className='muted'
   head.textContent='批次 #'+batch.id+' · '+batch.status+' · '+batch.entry_count+' 条候选 · '+batch.collected_at+
-    (bad.length?' · '+bad.length+' 个渠道失败':'')
+    (bad.length?' · '+bad.length+' 个渠道异常':'')
   box.append(head)
   for(const item of batch.entries.slice(0,80)){
     const row=document.createElement('div')
@@ -37,16 +74,22 @@ async function loadPool(){
     row.append(a,meta)
     box.append(row)
   }
-  if(bad.length){
+  if(batch.statuses.length){
     const details=document.createElement('details'),summary=document.createElement('summary')
-    summary.textContent='渠道状态'
+    summary.textContent='渠道状态 · '+batch.statuses.length+' 个来源'
+    details.open=!!bad.length
     details.append(summary)
     for(const item of batch.statuses){
       const p=document.createElement('div');p.className='muted'
-      p.textContent=item.name+' · '+(item.ok?'成功 '+item.count+' 条':item.error)
+      const parts=[item.name,item.ok?'入池 '+item.count+' 条':reason(item.error)]
+      if(item.trending)parts.push('上榜 '+item.trending.items.length+' 个')
+      if(item.warning)parts.push(reason(item.warning))
+      if(item.release_errors)parts.push('版本查询失败 '+Object.entries(item.release_errors).map(([repo,err])=>repo+' ('+reason(err)+')').join('、'))
+      else if(item.upstream_errors)parts.push('上游错误 '+item.upstream_errors+' 个')
+      p.textContent=parts.join(' · ')
       details.append(p)
     }
-    box.append(details)
+    head.after(details)
   }
 }
 async function load(){
@@ -57,6 +100,12 @@ async function load(){
   show('schedule',[s.enabled?'':'未启用',s.mode==='evening'?'':'早报 '+s.morning_time,
     s.mode==='morning'?'':'晚报 '+s.evening_time,s.timezone].filter(Boolean).join(' · '))
   show('notify',x.notifications.enabled?'已启用':'未启用')
+  try{
+    const data=await get('/api/trending')
+    githubBoard(data.boards,true)
+  }catch(err){
+    githubBoard([],true,'暂时无法加载榜单。')
+  }
   await loadPool()
   const {jobs}=await get('/api/jobs')
   show('jobs',jobs.length?'':'暂无任务')
@@ -69,14 +118,14 @@ async function load(){
 }
 async function collect(){
   const buttons=document.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);show('out','采集中…')
-  try{const result=await get('/api/pool/collect',{method:'POST',headers:{'X-Ainews-Admin':'1','Content-Type':'application/json'},body:'{}'});show('out',JSON.stringify({batch_id:result.id,status:result.status,entries:result.entry_count,statuses:result.statuses},null,2));await load()}
+  try{const result=await get('/api/pool/collect',{method:'POST',headers:{'X-Ainews-Admin':'1','Content-Type':'application/json'},body:'{}'});show('out','批次 #'+result.id+' · '+result.status+' · 共 '+result.entry_count+' 条候选');await load()}
   catch(err){show('out',err.message)}finally{buttons.forEach(b=>b.disabled=false)}
 }
 async function selectPool(){
   const current=await get('/api/pool')
   if(!current.batch){show('out','本期还没有新闻池，请先采集');return}
   const buttons=document.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);show('out','从现有新闻池选题中…')
-  try{const result=await get('/api/pool/select',{method:'POST',headers:{'X-Ainews-Admin':'1','Content-Type':'application/json'},body:JSON.stringify({batch_id:current.batch.id})});show('out',JSON.stringify(result,null,2));await load()}
+  try{const result=await get('/api/pool/select',{method:'POST',headers:{'X-Ainews-Admin':'1','Content-Type':'application/json'},body:JSON.stringify({batch_id:current.batch.id})});show('out',JSON.stringify(result,(key,value)=>key==='source_status'?undefined:value,2));await load()}
   catch(err){show('out',err.message)}finally{buttons.forEach(b=>b.disabled=false)}
 }
 async function run(path){
@@ -86,10 +135,11 @@ async function run(path){
   show('out','处理中…')
   try{
     const result=await get(path,{method:'POST',headers:{'X-Ainews-Admin':'1','Content-Type':'application/json'},body:'{}'})
-    show('out',JSON.stringify(result,null,2))
+    show('out',JSON.stringify(result,(key,value)=>key==='source_status'?undefined:value,2))
     await load()
   }catch(err){show('out',err.message)}
   finally{buttons.forEach(b=>b.disabled=false)}
 }
 load().catch(err=>show('out',err.message))
 </script>
+</html>

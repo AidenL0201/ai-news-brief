@@ -1,6 +1,6 @@
 # AI 前沿简报
 
-一个可独立部署的 AI 新闻早晚报服务。服务从 RSS/Atom 新闻源和公开 X 账号时间线收集候选内容，调用 OpenAI 兼容的大模型生成结构化日报，经过时间窗口、分类、链接和查重校验后归档，并向配置的机器人渠道发送通知。
+一个可独立部署的 AI 新闻早晚报服务。服务从 RSS/Atom、公开 X 账号、GitHub 热榜和版本发布记录收集候选内容，调用 OpenAI 兼容的大模型生成结构化日报，经过时间窗口、分类、链接和查重校验后归档，并向配置的机器人渠道发送通知。
 
 项目不依赖 Codex Agent、第三方 Python 包或独立数据库服务。SQLite 用于保存任务、调度状态、新闻池批次和前两期日报副本。
 
@@ -73,7 +73,7 @@ python -X utf8 app.py
 
 `tier` 可用 `official`、`release`、`analysis`、`curated_x` 或 `priority_x`。`max_items` 用来限制单个源占用的候选数量。`max_candidates` 限制整个新闻池进入 AI 筛选前的候选总量。`selection.max_items` 控制日报最多保留多少条。
 
-X 账号使用 `https://x.com/<账号>` 格式。服务通过公开时间线接口读取，不需要登录、Cookie 或密码。公开时间线可能触发限流，因此默认层使用 GitHub Actions 生成的 Follow Builders X精选 JSON 作为聚合补充，并保留 `@thsottiaux` 的单账号兜底。默认来源按 `official`、`release`、`analysis` 和 `curated_x` 分层，每个源有独立条数上限，避免高频 X 帖子挤掉官方更新。默认来源只在未显式设置 `news_sources` 时生效。
+X 账号使用 `https://x.com/<账号>` 格式。服务通过公开时间线接口读取，不需要登录、Cookie 或密码。公开时间线可能触发限流，因此默认层使用 GitHub Actions 生成的 Follow Builders X精选 JSON 作为聚合补充，并保留 `@thsottiaux` 的单账号兜底。默认来源按 `official`、`release`、`analysis` 和 `curated_x` 分层，每个源有独立条数上限，避免高频 X 帖子挤掉官方更新。已有自定义来源列表或旧版 RSS 列表时，沿用原有配置。
 
 GitHub 生成的聚合 JSON 只用于发现和补充线索，候选仍保留原始帖子链接。官方公告、正式 release 和项目原始 changelog 的优先级高于 X 或媒体二次报道。每次采集都会记录各源的成功、条数和失败原因，便于定位某个账号是否被限流。
 
@@ -87,6 +87,16 @@ curl.exe -X POST http://127.0.0.1:8080/api/sources `
 ```
 
 接口会校验 `id`、名称、URL 和重复项，并以原子方式更新 `config.json`。配置了 `source_pool.sources` 后只使用已启用的条目。清空或全部停用会阻止生成。旧版 `news_sources` 仍兼容，未设置时使用默认新闻池。
+
+### GitHub 热榜
+
+默认启用 GitHub Trending 全语言日榜前 10 名。已有自定义来源列表的用户可在“后台配置 → 新闻池”点击“＋ GitHub 热榜”。选择日榜、周榜或月榜，编程语言留空代表全部，也可以填写 `python`、`typescript`、`c++` 等。可以配置多个榜单，保存后在任务面板刷新或采集。
+
+- 阅读页的“GitHub 热榜”（`/reader#trending`）按原始排名展示仓库链接、简介、语言、Star、Fork 和周期内新增 Star。时间标注的是北京时间采集时刻。多个榜单可通过下拉框切换。
+- 任务面板的“仅刷新热榜”只更新服务端的榜单缓存。无须模型密钥，不会改变选题批次或触发通知。命令 `python -X utf8 news.py trending` 还会同步更新离线 `index.html`。发布或重建阅读页时也会嵌入当前榜单快照。
+- 采集新闻池时会核对上榜仓库的 GitHub Releases。仅将本期窗口内有实际发布时间的公开版本作为候选，保留预发布标记。榜单排名仅作选题参考。重叠榜单和固定仓库在同一批次复用相同的 API 请求。
+- `kind` 为 `github_trending`，`since` 可选 `daily`、`weekly` 或 `monthly`，`language` 指定编程语言。`max_items` 同时限制上榜项目数和入池条数，范围为 1–50，实际项目数受 GitHub 返回结果限制。
+- 榜单获取失败时保留同一筛选条件下的上次成功结果，并显示提示。版本接口限流或查询失败时可在“当前新闻池 → 渠道状态”查看受影响仓库。该次采集将标记为部分异常，已获取的排名仍然可读。
 
 ### 定时任务
 
@@ -139,6 +149,7 @@ curl.exe -X POST http://127.0.0.1:8080/api/sources `
 │  ├─ service.py          新闻池采集 → AI 选题 → 校验 → 发布 → 调度
 │  ├─ web.py              HTTP API 和管理页面
 │  ├─ feeds.py            RSS/Atom/GitHub/X 采集与渠道状态
+│  ├─ trending.py         GitHub 热榜解析、筛选和公开展示字段
 │  ├─ sources.json        内置默认来源池
 │  ├─ llm.py              OpenAI 兼容接口
 │  ├─ notify.py           多渠道通知
@@ -174,6 +185,7 @@ SQLite 文件、配置文件、机器人密钥、`.env` 文件和发送状态目
 
 ```powershell
 python -X utf8 news.py brief
+python -X utf8 news.py trending
 python -X utf8 news.py collect
 python -X utf8 news.py pool
 python -X utf8 news.py select --batch 1
@@ -186,6 +198,8 @@ python -X utf8 news.py notify send --date YYYY-MM-DD
 
 ## API
 
+`GET /api/trending` 公开返回已启用榜单的缓存。读取时不请求 GitHub，不提供新闻池原文、渠道名称或后台配置。
+
 后台配置接口 `GET/POST /api/admin/config` 仅接受管理员登录会话。下列原有业务接口可用登录会话或已配置的 Bearer Token 访问，未设置 Token 时禁止匿名调用。浏览器会话的写操作须使用同源 JSON 请求并带 `X-Ainews-Admin: 1`。
 
 - `GET /api/status` 服务状态
@@ -194,6 +208,7 @@ python -X utf8 news.py notify send --date YYYY-MM-DD
 - `GET /api/sources` 当前新闻源
 - `POST /api/sources` 新增新闻源
 - `GET /api/pool` 当前期号和最近采集批次
+- `POST /api/trending/refresh` 仅刷新热榜缓存
 - `POST /api/pool/collect` 只采集新闻池，不调用模型
 - `POST /api/pool/select` 从指定批次生成草稿，不重新联网
 - `POST /api/generate` 重新采集并生成草稿

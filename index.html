@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>AI 前沿简报</title>
 <script>try{const theme=localStorage.getItem("ainews-theme");if(["coast","dark","paper"].includes(theme))document.documentElement.dataset.theme=theme}catch{}</script>
 <style>
@@ -31,6 +31,10 @@ h1{font-size:clamp(23px,3vw,34px);line-height:1.15;letter-spacing:.02em}
 .eyebrow,.num{color:var(--accent)}
 .small,footer,.meta{font-size:13px;color:var(--gray)}
 footer{margin-top:40px;padding:18px 0 34px;border-top:1px solid var(--rule);flex-wrap:wrap}
+.views{display:flex;gap:26px;border-bottom:1px solid var(--rule)}
+.views a{padding:12px 0 10px;color:var(--gray);text-decoration:none;font-size:15px;font-weight:600;border-bottom:3px solid transparent}
+.views a[aria-current],.views a:hover{color:var(--teal);border-color:currentColor}
+@media print{.views{display:none}}
 .reader-tools{justify-content:flex-end;flex-wrap:wrap;gap:10px}
 .theme-picker{display:flex;align-items:center;gap:8px;color:var(--gray);font-size:13px}
 .theme-picker select{min-width:100px}
@@ -94,6 +98,142 @@ h3{font-size:22px;line-height:1.42}
     <div class="time">北京时间 <strong id="cutoff"></strong></div>
   </div>
 </header>
+<nav class="views" aria-label="阅读栏目">
+  <a id="news-link" href="#brief" aria-current="page">每日简报</a>
+  <a id="board-link" href="#trending">GitHub 热榜</a>
+</nav>
+<div id="board-view" hidden>
+<style>
+.gh{--line:var(--rule,#dce5e4);--secondary:var(--gray,#516868);--link:var(--teal,#086b57);--hot:var(--accent,#b7471f);--tint:var(--soft,#edf6f2);margin:24px 0 32px;line-height:1.55}
+.gh [hidden]{display:none!important}
+.gh-head,.gh-controls,.gh-meta,.gh-stats,.gh-name{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px}
+.gh-head{justify-content:space-between}
+.gh-head h2{margin:0;font-size:clamp(23px,3vw,32px);line-height:1.4;letter-spacing:-.02em}
+.gh-controls{font-size:14px}
+.gh select{max-width:100%;font:inherit;border:1px solid var(--control-rule,#cddad9);border-radius:6px;padding:7px 10px}
+.gh a{color:var(--link);text-underline-offset:.24em}
+.gh a:hover{color:var(--hot);text-decoration:underline}
+.gh-meta{color:var(--secondary);font-size:13px;margin:6px 0 16px;gap:4px 12px;overflow-wrap:anywhere}
+.gh-meta b{color:var(--link)}
+.gh-meta a{margin-left:auto}
+.gh-notice{margin:12px 0;font-size:14px;color:var(--hot)}
+.gh-list{list-style:none;padding:0;margin:0;border-top:2px solid var(--link)}
+.gh-row{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:start;gap:16px;border-bottom:1px solid var(--line);padding:20px 4px;break-inside:avoid}
+.gh-rank{font:600 19px/30px Consolas,monospace;text-align:center;color:var(--secondary)}
+.gh-top .gh-rank{color:var(--hot);background:var(--tint);border-radius:5px}
+.gh-info{overflow-wrap:anywhere;min-width:0}
+.gh-name{display:block;color:var(--link);font-size:19px;text-decoration:none}
+.gh-desc{margin:5px 0 0;font-size:15px;line-height:1.6}
+.gh-stats{color:var(--secondary);font-size:13px;margin-top:8px;font-variant-numeric:tabular-nums}
+.gh-lang{display:flex;align-items:center;gap:6px}
+.gh-lang:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--link)}
+.gh-growth{text-align:right;font-size:13px;color:var(--secondary);min-width:115px}
+.gh-growth b{font:600 21px/1.45 Consolas,monospace;display:block;color:var(--hot)}
+.gh-more{margin-top:14px;cursor:pointer}
+.gh-empty{padding:24px 0;color:var(--secondary);font-size:15px}
+@media(max-width:640px){
+ .gh-row{grid-template-columns:30px minmax(0,1fr);gap:8px 10px;padding:16px 0}
+ .gh-growth{grid-column:2;display:flex;gap:8px;align-items:baseline}
+ .gh-growth b{font-size:16px}
+ .gh-name{font-size:17px}
+ .gh-rank{font-size:15px;line-height:26px}
+ .gh-stats{gap:4px 12px}
+ .gh-desc{font-size:14px}
+ .gh-meta a{margin-left:0}
+ .gh-controls{min-width:0;max-width:100%}
+}
+</style>
+<section class="gh" aria-labelledby="gh-title">
+  <div class="gh-head">
+    <h2 id="gh-title">GitHub 热榜</h2>
+    <div class="gh-controls"><select id="gh-picker" aria-label="切换热榜" hidden></select><div id="gh-actions"></div></div>
+  </div>
+  <div class="gh-meta"><b id="gh-filter"></b><span id="gh-stamp"></span><a id="gh-origin" href="https://github.com/trending" target="_blank" rel="noopener noreferrer">查看 GitHub 原榜 ↗</a></div>
+  <div id="gh-notice" class="gh-notice" role="status" hidden></div>
+  <ol id="gh-list" class="gh-list"></ol>
+  <div id="gh-empty" class="gh-empty" hidden></div>
+  <button type="button" class="gh-more" id="gh-more" aria-controls="gh-list" hidden></button>
+</section>
+<script>
+const githubBoard=(()=>{
+  const get=id=>document.getElementById('gh-'+id)
+  const picker=get('picker'),list=get('list'),more=get('more')
+  const periods={daily:'日榜',weekly:'周榜',monthly:'月榜'}
+  const growth={daily:'今日新增',weekly:'本周新增',monthly:'本月新增'}
+  const label=b=>{
+    const language=b.items.find(item=>item.language?.toLowerCase()===b.language)?.language
+    return periods[b.since]+' · '+(language||b.language||'全部语言')
+  }
+  const number=n=>n.toLocaleString('zh-CN')
+  const make=(tag,cls,text='')=>{
+    const node=document.createElement(tag)
+    node.className=cls
+    node.textContent=text
+    return node
+  }
+  let boards=[],compact=false,expanded=false,notice=''
+  function row(item,since){
+    const li=make('li','gh-row'+(item.rank<=3?' gh-top':''))
+    li.value=item.rank
+    const position=make('span','gh-rank',String(item.rank).padStart(2,'0'))
+    const info=make('div','gh-info')
+    const name=make('a','gh-name')
+    name.href='https://github.com/'+item.repo
+    name.target='_blank'
+    name.rel='noopener noreferrer'
+    const [owner,repo]=item.repo.split('/')
+    name.append(owner+' / ',make('strong','',repo))
+    info.append(name)
+    if(item.description)info.append(make('p','gh-desc',item.description))
+    const stats=make('div','gh-stats')
+    if(item.language)stats.append(make('span','gh-lang',item.language))
+    if(item.stars!=null)stats.append(make('span','','★ '+number(item.stars)+' Star'))
+    if(item.forks!=null)stats.append(make('span','',number(item.forks)+' Fork'))
+    info.append(stats)
+    li.append(position,info)
+    if(item.stars_period!=null){
+      const metric=make('div','gh-growth')
+      metric.append(make('b','','+'+number(item.stars_period)),growth[since]+' Star')
+      li.append(metric)
+    }
+    return li
+  }
+  function draw(){
+    const board=boards[picker.selectedIndex],items=board?.items||[]
+    get('filter').textContent=board?label(board)+(items.length?' · '+items.length+' 个项目':''):''
+    get('stamp').textContent=board?.fetched_at?'更新于 '+board.fetched_at.slice(0,16).replace('T',' ')+'（北京时间）':''
+    get('origin').href=board?.url||'https://github.com/trending'
+    const messages=[notice]
+    if(board?.unknown_language)messages.push('GitHub 未识别该编程语言，请检查热榜配置。')
+    else if(board?.failed)messages.push(board.fetched_at?'刷新失败，显示上次成功获取的榜单。':'热榜暂时无法获取。')
+    if(board?.incomplete)messages.push('部分仓库信息缺失，保留原始名次。')
+    const message=messages.filter(Boolean).join(' ')
+    get('notice').hidden=!message
+    get('notice').textContent=message
+    get('empty').hidden=!!items.length||!!board?.failed
+    get('empty').textContent=!board?'暂未启用 GitHub 热榜。':board.fetched_at?'该筛选条件下暂无上榜项目。':
+      compact?'点击「仅刷新热榜」获取排名，或随新闻池一起采集。':'暂无榜单快照，可先查看 GitHub 原榜。'
+    list.replaceChildren(...(compact&&!expanded?items.slice(0,3):items).map(item=>row(item,board.since)))
+    more.hidden=!compact||items.length<=3
+    more.textContent=expanded?'收起榜单':'展开全部 '+items.length+' 个项目'
+    more.setAttribute('aria-expanded',String(expanded))
+  }
+  more.onclick=()=>{expanded=!expanded;draw()}
+  picker.onchange=()=>{expanded=false;draw()}
+  return (data,short=false,warning='')=>{
+    const previous=picker.value
+    boards=data
+    compact=short
+    notice=warning
+    picker.replaceChildren(...boards.map(b=>new Option(label(b),b.url)))
+    if(boards.some(b=>b.url===previous))picker.value=previous
+    picker.hidden=boards.length<2
+    draw()
+  }
+})()
+</script>
+</div>
+<div id="brief-view">
 <section id="empty" hidden>
   <div class="cover">
     <div class="intro">
@@ -139,16 +279,42 @@ h3{font-size:22px;line-height:1.42}
   <div id="results" aria-live="polite"></div>
   <button id="more" hidden>再看 30 条</button>
 </section>
+</div>
 <footer><span>AI 前沿简报　/　中文简报</span><span id="stats"></span></footer>
 </main>
-<script type="application/json" id="data">{"topics": ["大模型与多模态", "智能体与编程", "开源与研究", "机器人与具身智能", "芯片与算力", "行业应用", "投融资", "政策监管"], "issues": [{"date": "2026-12-25", "items": [{"category": "大模型与多模态", "impact": "付费用户可在桌面端和网页端把音频制作纳入同一工作流，游戏、视频和交互原型的制作门槛下降。现阶段主要依据厂商公告和演示，独立音质评测尚未见到。", "published_at": "2026-12-24T11:31:04+08:00", "source": "OpenAI Developer Community", "summary": "OpenAI 开发者社区公告称，ChatGPT 与 Codex 现在可调用专用声音模型，生成并分层处理音效、环境声、器乐和语音。公告还称 GPT-6.3 Astra 可结合场景中的视觉和声音线索同步细化结果。", "title": "OpenAI 把高保真声音生成接入 ChatGPT 和 Codex", "url": "https://community.openai.com/t/sound-generation-in-chatgpt-and-codex/1447015", "evidence": "https://help.openai.com/en/articles/20001764-generating-sound-in-chatgpt-and-codex"}, {"category": "大模型与多模态", "impact": "开放权重和官方部署配方让长上下文、多模态和工具调用更容易进入自建推理环境。项目页中的基准和能力描述属于厂商自测，不能等同于独立复现结果。", "published_at": "2026-12-24T16:06:11+08:00", "source": "Tencent Hunyuan GitHub", "summary": "腾讯混元项目在 GitHub 更新 Hy4.1 flash，项目页称其总参数约 220B、每 token 激活约 11.3B，原生支持文本与图像输入，上下文窗口最高 1M token，并同时提供 INT4 版本。", "title": "腾讯发布 Hy4.1 flash 开放权重模型", "url": "https://github.com/Tencent-Hunyuan/Hy4.1-flash/commit/189a3d0caeb93841d0886973ec85d5ef7faedb46", "evidence": "https://huggingface.co/tencent/Hy4.1-flash"}, {"category": "机器人与具身智能", "impact": "如果跨本体迁移效果成立，具身智能团队可以把操作策略当作服务接入，减少为每种机器人单独训练的工作量。当前证据仍以厂商发布和演示为主，尚无独立验证。", "published_at": "2026-12-24T12:16:22+08:00", "source": "Light Origins", "summary": "Light Origins 宣布 LightManip-0，把语言推理与实时物理控制放在同一自回归流中，并称其 API 已上线，可面向不同机器人、任务和环境直接调用。", "title": "Light Origins 推出 LightManip-0，主打跨机器人零样本操作", "url": "https://www.lightorigins.com/blog/lightmanip-0", "evidence": "https://x.com/LightOrigins_/status/2135952698851865085"}, {"category": "芯片与算力", "impact": "芯片厂商在机器人整机定型前介入，说明人形机器人正在从单纯采购通用器件转向软硬件协同设计。合作仍处于研究和试用阶段，没有公布量产芯片或工厂部署时间表。", "published_at": "2026-12-24T10:00:00+08:00", "source": "ATOM / PR TIMES", "summary": "ATOM 与 Renesas 签署备忘录，研究用于 AI 推理控制、关节电机、传感器信号、通信和电源管理的芯片，并评估把 ATOM 人形机器人用于 Renesas 半导体工厂的物料搬运和设备检查。", "title": "Renesas 与 ATOM 合作开发人形机器人芯片并试用工厂", "url": "https://prtimes.jp/main/html/rd/p/000000011.000172692.html", "evidence": "https://www.reuters.com/technology/renesas-robotics-startup-atom-agree-develop-humanoid-robot-chips-2026-12-24/"}, {"category": "智能体与编程", "impact": "使用该 SDK 构建长流程、多代理和沙箱任务的开发者可以减少恢复路径中的状态错误，安全检查也更容易按输入形态配置。这是工程版本更新，不能视为新模型发布。", "published_at": "2026-12-24T16:30:07+08:00", "source": "OpenAI Agents SDK GitHub", "summary": "OpenAI Agents SDK for Python 0.30.0 增加初始 guardrail 的输入格式配置，并修复挂起 handoff 恢复、会话压缩、待审批恢复和沙箱清理等问题。", "title": "OpenAI Agents SDK for Python 0.30.0 发布", "url": "https://github.com/openai/openai-agents-python/releases/tag/v0.30.0"}, {"category": "机器人与具身智能", "impact": "合作把感知、边缘推理、导航和量产工程放进同一项目，目标是缩短 Physical AI 从样机到量产的链路。2027 年量产和日本上市仍是计划，公告没有给出已交付数量。", "published_at": "2026-12-24T15:39:00+08:00", "source": "Primax Electronics / PR Newswire", "summary": "Primax 与 Foxconn Technology 宣布战略合作，Primax 提供 AI Sensor Fusion、感知、Edge AI 和机器人系统集成，Foxconn Technology 负责制造。双方计划在 2027 年把搭载台湾开发 AI 芯片的台湾设计制造服务机器人推向日本餐饮场景。", "title": "Primax 与 Foxconn Technology 联手推进台湾制造服务机器人", "url": "https://www.prnewswire.com/news-releases/primax-and-foxconn-technology-establish-strategic-collaboration-to-bring-taiwanese-service-robots-to-the-japanese-market-302974718.html", "evidence": "https://www.primax.com.tw/en/news/primax-and-foxconn-technology"}, {"category": "行业应用", "impact": "低速无人车的安全执行层可以直接复用乘用车量产验证过的制动技术，降低整车厂的集成和量产门槛。响应时间、可靠性和已量产车型信息来自厂商披露，仍需第三方或监管数据核验。", "published_at": "2026-12-24T16:52:00+08:00", "source": "Leekr Technology / PR Newswire", "summary": "Leekr Technology 发布面向低速自动驾驶 OEM 的汽车级线控制动方案，DHB-P 采用完全解耦液压架构，厂商称制动响应低于 150 毫秒，覆盖机场行李牵引车、无人物流车、自动清扫车和商用割草机。", "title": "Leekr 将汽车级线控制动推向低速无人车", "url": "https://www.prnewswire.com/news-releases/leekr-technology-advances-commercial-deployment-of-low-speed-autonomous-vehicles-with-automotive-grade-brake-by-wire-302974732.html", "evidence": "https://www.leekr-chassis.com/"}, {"category": "开源与研究", "impact": "腾讯模型发布后，社区运行时在同一天补上本地推理适配，拥有消费级 GPU 或多种后端的开发者更快获得自托管选项。该版本属于预发布构建，兼容性仍需按硬件和量化方案验证。", "published_at": "2026-12-24T21:02:10+08:00", "source": "ggml-org / llama.cpp", "summary": "llama.cpp 的 b13688 预发布版本加入 GLM-5.4 文本模型加载与推理支持，并处理共享层、稀疏注意力和多序列解码路径。", "title": "llama.cpp 增加 GLM-5.4 文本模型支持", "url": "https://github.com/ggml-org/llama.cpp/releases/tag/b13688", "evidence": "https://github.com/Tencent-Hunyuan/Hy4.1-flash"}, {"category": "开源与研究", "impact": "本地或边缘部署的视频理解服务可以更直接地接入现有 API 形态，减少把视频先转成帧或外部服务的工程拼接。它仍是高频预发布构建，性能和模型覆盖面尚未形成稳定版本承诺。", "published_at": "2026-12-25T07:19:03+08:00", "source": "ggml-org / llama.cpp", "summary": "llama.cpp b13707 预发布版本新增服务端通过 vllm-d3 在 /v1/systemone 读取视频的路径，同日的连续构建还覆盖 Intel Xe2 协同矩阵和多模态文本切分等改动。", "title": "llama.cpp 为 vLLM-D3 增加视频输入服务端读取支持", "url": "https://github.com/ggml-org/llama.cpp/releases/tag/b13707"}, {"category": "开源与研究", "impact": "开发者和采购方多了一个近期代码能力的外部参照，可以用来观察模型在独立测试中的相对变化。该分数依赖评测平台自己的题集、评分和时间点，不能直接外推到所有真实项目。", "published_at": "2026-12-25T02:08:00+08:00", "source": "Artificial Analysis", "summary": "Artificial Analysis 的更新显示，DeepRSI v1.1 在其 AI coding benchmark 上达到 94.2%，高于同页列出的 Gemini Helium 3 Pro 93.8%。这是独立平台的评测更新，不是模型厂商的新版本发布。", "title": "独立评测平台发布 DeepRSI v1.1 编程评测结果", "url": "https://artificialanalysis.ai/articles/deeprsi-v1-1"}]}, {"date": "2026-12-24", "items": [{"category": "大模型与多模态", "impact": "团队可以在自有环境中评测和微调。许可证对部分大型模型服务商的商业使用另设安全审查条件。", "published_at": "2026-12-23T19:21:22+08:00", "source": "智谱模型仓库", "summary": "智谱把 GLM-5.4 权重上传至 Hugging Face，并列出 vLLM、SGLang 等部署方案。", "title": "智谱开放 GLM-5.4 模型权重", "url": "https://huggingface.co/zai-org/GLM-5.4", "evidence": "https://huggingface.co/zai-org/GLM-5.4/blob/main/LICENSE"}, {"category": "智能体与编程", "impact": "用户可在 2027 年 3 月 24 日零点前从最新版客户端的「设置 → 备份与迁移」下载备份。迁往 WorkBuddy 需使用个人版账号。", "published_at": "2026-12-24T00:00:00+08:00", "source": "腾讯迁移入口", "summary": "腾讯自 12 月 24 日零点起停止 QClaw 的日常办公功能，保留数据备份与迁移。", "title": "腾讯 QClaw 停运，仍可下载备份", "url": "https://qclaw.qq.com/migration", "evidence": "https://www.ithome.com/1/006/528.htm"}, {"category": "智能体与编程", "impact": "开发者运行批处理时能直接看到工具进展，还可逐次指定推理强度、联网搜索和记忆读取选项。", "published_at": "2026-12-23T09:47:07+08:00", "source": "OpenAI 发布说明", "summary": "Codex 0.180.0 可以跟踪长时间运行的 MCP 任务直到完成，并在终端界面和 codex exec 中显示实时进度。", "title": "Codex 可持续跟踪长时间运行的工具任务", "url": "https://github.com/openai/codex/releases/tag/rust-v0.180.0"}, {"category": "政策监管", "impact": "这项提议针对少数前沿开发者，尚未成为美国联邦法规。", "published_at": "2026-12-24T04:56:00+08:00", "source": "奥尔特曼原帖", "summary": "萨姆·奥尔特曼提出，为可能造成灾难性伤害的先进 AI 系统设定统一能力上限，超过上限须提交安全论证。", "title": "奥尔特曼建议美国设立前沿 AI 监管机构", "url": "https://x.com/sama/status/2135841878721589325", "evidence": "https://techcrunch.com/2026/12/23/sam-altman-proposes-a-new-federal-agency-says-ai-safety-requires-the-attention-of-the-federal-government/"}, {"category": "大模型与多模态", "impact": "开发者可用已发布的 BF16 权重和推理代码搭建素材检索工具。截稿时，4 位量化版仍标注为待发布。", "published_at": "2026-12-23T17:54:36+08:00", "source": "商汤模型卡", "summary": "SenseNova-Decision-4B 能对候选答案打分、在图片中框选目标，还能标出视频事件的起止时间。", "title": "商汤发布 40 亿参数决策模型", "url": "https://huggingface.co/sensenova/SenseNova-Decision-4B", "evidence": "https://github.com/OpenSenseNova/SenseNova-Decision"}, {"category": "大模型与多模态", "impact": "创作者能保留布景，只调整光线或角色表情。这项能力目前通过 Voyager 向部分企业和研究机构预览。", "published_at": "2026-12-23T08:00:00+08:00", "source": "OpenAI 研究演示", "summary": "OpenAI 展示了艺术家如何用 GPT-Ada 编写代码、调用专业三维工具，分别构建角色、环境和运镜。", "title": "OpenAI 展示可逐项修改的三维动画", "url": "https://openai.com/index/animating-worlds/"}, {"category": "机器人与具身智能", "impact": "公司把年产一万台列为分阶段扩建目标，尚未公布实际量产或交付数量。", "published_at": "2026-12-23T20:00:56+08:00", "source": "FF Robotics 公告", "summary": "FF Robotics 宣布圣贝纳迪诺新厂投入运营，首阶段用于多款机器人的工程开发、试装和测试。", "title": "FF Robotics 加州新厂启动试装和测试", "url": "https://investors.ff.com/news-releases/news-release-details/ff-robotics-ffr-begins-operations-new-robotics-manufacturing-facility-advancing-phase-two-its-built-usa/"}, {"category": "政策监管", "impact": "通知还鼓励企业开发物流追踪、共同配送等数据服务，为仓储和运输企业列出了具体应用场景。", "published_at": "2026-12-23T08:47:53+08:00", "source": "国家发展改革委", "summary": "国家发展改革委、国家数据局提出，依托人工智能应用中试基地等推广智能立体仓库、智能装卸设备和无人配送车。", "title": "两部门公布智慧物流应用方向", "url": "https://www.ndrc.gov.cn/xxgk/zcfb/tz/202612/t20261223_1410783.html"}, {"category": "芯片与算力", "impact": "这组数据来自 12 月 9 日至 10 日的生产流量。两段时间的请求构成和机器数量也有变化，提速幅度不能直接套用到其他部署。", "published_at": "2026-12-24T04:11:04+08:00", "source": "Cloudflare 技术博客", "summary": "Cloudflare 把分词、编码、预填充和生成拆开调度。调整后，DeepSeek V4.1 Flash 服务中 95% 的请求在 4.96 秒内收到首个词元，此前这一数值为 10.31 秒。", "title": "Cloudflare 披露缩短 DeepSeek 响应等待的实测结果", "url": "https://blog.cloudflare.com/tepd-disaggregation/"}, {"category": "开源与研究", "impact": "这给内存受限的本地部署提供了选择，但首次响应也变慢，测试中等待时间从约 72–82 毫秒升至 166 毫秒。", "published_at": "2026-12-23T23:04:49+08:00", "source": "Inferrax 发布记录", "summary": "开源引擎 Inferrax 0.1.0 按需读取混合专家模型的权重。项目方用 64 GiB 的 M5 Max 测试 Mistral 5 95B，测得一组配置的峰值内存为 23.19 GiB。", "title": "Inferrax 在 Mac 上按需加载模型参数", "url": "https://github.com/erfanzar/inferrax/releases/tag/v0.1.0"}, {"category": "智能体与编程", "impact": "团队可以先审核建议，再把常用的测试步骤或代码规范留给后续会话复用。", "published_at": "2026-12-23T08:58:54+08:00", "source": "LangChain 发布记录", "summary": "LangChain 在 deepagents-code 0.2.30 中更新了 /remember 命令。多次收到相同纠正后，工具会提议把这条经验写成项目技能。", "title": "Deep Agents 可把反复纠正的做法整理成项目技能", "url": "https://github.com/langchain-ai/deepagents/releases/tag/deepagents-code%3D%3D0.2.30"}, {"category": "行业应用", "impact": "例如，客服团队可以同时判断工单的语言、优先级和归属部门，减少重复提交长文本的开销。", "published_at": "2026-12-24T01:06:31+08:00", "source": "Baseten 工程团队", "summary": "Baseten 解释了其决策模型为何适合把针对同一材料的多个判断合并成一次请求，让模型只处理一次共享内容。", "title": "Baseten 展示如何减少批量分类的重复计算", "url": "https://www.baseten.co/blog/inference-engineering-for-decision-models/"}]}, {"date": "2026-12-23", "items": [{"category": "大模型与多模态", "impact": "可以先试批量提取和分类。月之暗面称，处理复杂任务时 K3.1 Pro 仍有优势，Flash 的 API 和权重计划未来几周开放。", "published_at": "2026-12-22T10:04:00+08:00", "source": "月之暗面", "summary": "Kimi K3.2 Flash 支持 100 万 token 上下文，可直接读图片和视频，正陆续进入 Kimi Work、Kimi Code、网页和 App。", "title": "Kimi 首款 Flash 模型开始推送", "url": "https://www.kimi.ai/blog/kimi-k3-2-flash", "evidence": "https://aidchot.com/items/syk5gs46z7a0e20kcifv9zrsz"}, {"category": "芯片与算力", "impact": "工程师可让模型根据仿真报告反复修改电路。团队尚未完成先进工艺下的整芯片流片签核。", "published_at": "2026-12-22T12:11:34+08:00", "source": "MiniMax", "summary": "MiniMax 宣布与四家国产芯片设计软件企业合作。团队称，M4 调用七款工具，从电路代码做到物理版图，原型通过两类 FPGA 验证。", "title": "MiniMax 用 M4 设计百万门级加速器", "url": "https://www.minimax.cn/blog/eda-chip-design"}, {"category": "开源与研究", "impact": "在 OpenAI 内部，涉及模型推理的研究任务须先有获批的安全评估覆盖，系统会自动拦截超出批准范围的任务。", "published_at": "2026-12-22T20:00:00+08:00", "source": "OpenAI 研究团队", "summary": "OpenAI 公开了一份删节版训练安全评估，并披露曾暂停大规模智能体协作实验近六周，复测后才逐步恢复。", "title": "OpenAI 披露为何暂停大规模智能体实验", "url": "https://openai.com/index/openai-safety-cases-update/"}, {"category": "机器人与具身智能", "impact": "酒店若要从送物扩展到整理毛巾，需考虑选配三指手的成本，以及抓取失败时由谁接手。", "published_at": "2026-12-22T13:01:05+08:00", "source": "爱范儿原文", "summary": "爱范儿介绍了自变量新发布的轮式双臂机器人「椰仔」。它搭载 WALL-B，可通过 60 厘米宽的门，双臂协同最大负载 6 公斤。", "title": "「椰仔」如何在客房里取放物品", "url": "https://www.ifanr.com/1703310", "evidence": "https://x2robot.com/product/xcocobot"}, {"category": "开源与研究", "impact": "本地部署还要算上系统内存和 SSD。仅必需的查找表就占 110.60 GB，下载主模型并不够。", "published_at": "2026-12-23T04:44:38+08:00", "source": "ISTA-DASLab 模型卡", "summary": "ISTA-DASLab 发布了针对 DeepSeek V4.1 Flash 1214 的三套 GGUF 文件。团队称配合 Strata 可用 12 GB 显存运行，最小一套仍占 214.44 GB 磁盘。", "title": "DeepSeek V4.1 Flash 有了三档社区量化版", "url": "https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF", "evidence": "https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF/commit/e3b40f1c249b5dc025d807101283a0dff84183bc"}, {"category": "行业应用", "impact": "驾驶员可用自然语言调节空调、查找目的地。混合架构可在断网时维持对话，其他车型将分批跟进。", "published_at": "2026-12-23T00:00:00+08:00", "source": "Google Cloud", "summary": "Google 公布新一代安吉星助手的集成方案，首款搭载车型为 2027 款凯迪拉克 LYRIQ。", "title": "通用汽车将把 Gemini 接入安吉星", "url": "https://blog.google/innovation-and-ai/infrastructure-and-cloud/google-cloud/gm-onstar-gemini-cadillac-lyriq/"}, {"category": "行业应用", "impact": "分析师可先按营收增速和利润率筛选公司，再沿引用核对原始披露，减少在多份财报之间切换。", "published_at": "2026-12-23T03:00:00+08:00", "source": "OpenAI 产品公告", "summary": "OpenAI 更新金融服务版，引入 LSEG 一致预期和 Grata 私营公司数据，并改进财报检索。", "title": "ChatGPT 金融版新增公司筛选器", "url": "https://openai.com/index/chatgpt-financial-services-updates/"}, {"category": "智能体与编程", "impact": "企业验收智能体时也可分开记录漏做和越权。例如，生成了正确的邮件却擅自发送，仍是一次越权。", "published_at": "2026-12-23T03:20:00+08:00", "source": "Google DeepMind 访谈", "summary": "负责后训练的 Melvin Johnson 介绍，团队每天做盲测，把暴露的问题转成训练任务，并分别追踪过早放弃和擅自扩大范围。", "title": "Google 披露 Gemini 如何衡量智能体越界", "url": "https://blog.google/innovation-and-ai/models-and-research/google-deepmind/gemini-post-training-qa-melvin-johnson/"}, {"category": "芯片与算力", "impact": "这次测试多用了约 40% 的推理 token。部署团队要同时看准确率、时延和单次成本。", "published_at": "2026-12-22T13:08:06+08:00", "source": "SGLang 发布说明", "summary": "SGLang 1.0.1 可在推理时重复运行模型中间层。项目方报告，gpt-oss-20b 在低推理强度下的 AIME 2025 得分提高 7.6 分。", "title": "SGLang 新增无需重训的推理选项", "url": "https://github.com/sgl-project/sglang/releases/tag/v1.0.1"}, {"category": "智能体与编程", "impact": "开发者可让智能体持续工作到验证结果，再把完整记录交给同事复核。", "published_at": "2026-12-22T18:06:34+08:00", "source": "OpenCode 发布说明", "summary": "OpenCode 2.6.7 在更多兼容的 Responses API 模型上开放持续执行，还能导出 Markdown 或 JSON 会话记录。", "title": "OpenCode 扩大持续执行模式的支持范围", "url": "https://github.com/anomalyco/opencode/releases/tag/v2.6.7"}, {"category": "智能体与编程", "impact": "对自动写日报、更新表格的用户，这有助于降低重复写入风险。该版本仍在测试。", "published_at": "2026-12-23T00:56:09+08:00", "source": "OpenClaw 发布说明", "summary": "OpenClaw 2026.12.21-beta.1 可按对话暂停或恢复自动化。重启后已停止的任务会保持停止，中断重试也会跳过已报告完成的写入。", "title": "OpenClaw 测试版改进定时任务恢复", "url": "https://github.com/openclaw/openclaw/releases/tag/v2026.12.21-beta.1"}, {"category": "智能体与编程", "impact": "批量改图的团队可以把每次修改关联到原始请求，也更容易追踪不同流程的成本。", "published_at": "2026-12-23T03:29:29+08:00", "source": "OpenAI Python SDK", "summary": "OpenAI Python SDK 3.75.0 可用已保存的请求编号或图片引用发起编辑，还能按模型系列和 API 来源筛选费用。", "title": "OpenAI Python 工具包支持按请求编号改图", "url": "https://github.com/openai/openai-python/releases/tag/v3.75.0"}], "note": "时间均为北京时间。「椰仔」标注爱范儿原文刊发时间，厂商只披露了发布日。"}]}</script>
+<script type="application/json" id="data">{"topics": ["大模型与多模态", "智能体与编程", "开源与研究", "机器人与具身智能", "芯片与算力", "行业应用", "投融资", "政策监管"], "issues": [{"date": "2026-12-25", "items": [{"category": "大模型与多模态", "impact": "付费用户可在桌面端和网页端把音频制作纳入同一工作流，游戏、视频和交互原型的制作门槛下降。现阶段主要依据厂商公告和演示，独立音质评测尚未见到。", "published_at": "2026-12-24T11:31:04+08:00", "source": "OpenAI Developer Community", "summary": "OpenAI 开发者社区公告称，ChatGPT 与 Codex 现在可调用专用声音模型，生成并分层处理音效、环境声、器乐和语音。公告还称 GPT-6.3 Astra 可结合场景中的视觉和声音线索同步细化结果。", "title": "OpenAI 把高保真声音生成接入 ChatGPT 和 Codex", "url": "https://community.openai.com/t/sound-generation-in-chatgpt-and-codex/1447015", "evidence": "https://help.openai.com/en/articles/20001764-generating-sound-in-chatgpt-and-codex"}, {"category": "大模型与多模态", "impact": "开放权重和官方部署配方让长上下文、多模态和工具调用更容易进入自建推理环境。项目页中的基准和能力描述属于厂商自测，不能等同于独立复现结果。", "published_at": "2026-12-24T16:06:11+08:00", "source": "Tencent Hunyuan GitHub", "summary": "腾讯混元项目在 GitHub 更新 Hy4.1 flash，项目页称其总参数约 220B、每 token 激活约 11.3B，原生支持文本与图像输入，上下文窗口最高 1M token，并同时提供 INT4 版本。", "title": "腾讯发布 Hy4.1 flash 开放权重模型", "url": "https://github.com/Tencent-Hunyuan/Hy4.1-flash/commit/189a3d0caeb93841d0886973ec85d5ef7faedb46", "evidence": "https://huggingface.co/tencent/Hy4.1-flash"}, {"category": "机器人与具身智能", "impact": "如果跨本体迁移效果成立，具身智能团队可以把操作策略当作服务接入，减少为每种机器人单独训练的工作量。当前证据仍以厂商发布和演示为主，尚无独立验证。", "published_at": "2026-12-24T12:16:22+08:00", "source": "Light Origins", "summary": "Light Origins 宣布 LightManip-0，把语言推理与实时物理控制放在同一自回归流中，并称其 API 已上线，可面向不同机器人、任务和环境直接调用。", "title": "Light Origins 推出 LightManip-0，主打跨机器人零样本操作", "url": "https://www.lightorigins.com/blog/lightmanip-0", "evidence": "https://x.com/LightOrigins_/status/2135952698851865085"}, {"category": "芯片与算力", "impact": "芯片厂商在机器人整机定型前介入，说明人形机器人正在从单纯采购通用器件转向软硬件协同设计。合作仍处于研究和试用阶段，没有公布量产芯片或工厂部署时间表。", "published_at": "2026-12-24T10:00:00+08:00", "source": "ATOM / PR TIMES", "summary": "ATOM 与 Renesas 签署备忘录，研究用于 AI 推理控制、关节电机、传感器信号、通信和电源管理的芯片，并评估把 ATOM 人形机器人用于 Renesas 半导体工厂的物料搬运和设备检查。", "title": "Renesas 与 ATOM 合作开发人形机器人芯片并试用工厂", "url": "https://prtimes.jp/main/html/rd/p/000000011.000172692.html", "evidence": "https://www.reuters.com/technology/renesas-robotics-startup-atom-agree-develop-humanoid-robot-chips-2026-12-24/"}, {"category": "智能体与编程", "impact": "使用该 SDK 构建长流程、多代理和沙箱任务的开发者可以减少恢复路径中的状态错误，安全检查也更容易按输入形态配置。这是工程版本更新，不能视为新模型发布。", "published_at": "2026-12-24T16:30:07+08:00", "source": "OpenAI Agents SDK GitHub", "summary": "OpenAI Agents SDK for Python 0.30.0 增加初始 guardrail 的输入格式配置，并修复挂起 handoff 恢复、会话压缩、待审批恢复和沙箱清理等问题。", "title": "OpenAI Agents SDK for Python 0.30.0 发布", "url": "https://github.com/openai/openai-agents-python/releases/tag/v0.30.0"}, {"category": "机器人与具身智能", "impact": "合作把感知、边缘推理、导航和量产工程放进同一项目，目标是缩短 Physical AI 从样机到量产的链路。2027 年量产和日本上市仍是计划，公告没有给出已交付数量。", "published_at": "2026-12-24T15:39:00+08:00", "source": "Primax Electronics / PR Newswire", "summary": "Primax 与 Foxconn Technology 宣布战略合作，Primax 提供 AI Sensor Fusion、感知、Edge AI 和机器人系统集成，Foxconn Technology 负责制造。双方计划在 2027 年把搭载台湾开发 AI 芯片的台湾设计制造服务机器人推向日本餐饮场景。", "title": "Primax 与 Foxconn Technology 联手推进台湾制造服务机器人", "url": "https://www.prnewswire.com/news-releases/primax-and-foxconn-technology-establish-strategic-collaboration-to-bring-taiwanese-service-robots-to-the-japanese-market-302974718.html", "evidence": "https://www.primax.com.tw/en/news/primax-and-foxconn-technology"}, {"category": "行业应用", "impact": "低速无人车的安全执行层可以直接复用乘用车量产验证过的制动技术，降低整车厂的集成和量产门槛。响应时间、可靠性和已量产车型信息来自厂商披露，仍需第三方或监管数据核验。", "published_at": "2026-12-24T16:52:00+08:00", "source": "Leekr Technology / PR Newswire", "summary": "Leekr Technology 发布面向低速自动驾驶 OEM 的汽车级线控制动方案，DHB-P 采用完全解耦液压架构，厂商称制动响应低于 150 毫秒，覆盖机场行李牵引车、无人物流车、自动清扫车和商用割草机。", "title": "Leekr 将汽车级线控制动推向低速无人车", "url": "https://www.prnewswire.com/news-releases/leekr-technology-advances-commercial-deployment-of-low-speed-autonomous-vehicles-with-automotive-grade-brake-by-wire-302974732.html", "evidence": "https://www.leekr-chassis.com/"}, {"category": "开源与研究", "impact": "腾讯模型发布后，社区运行时在同一天补上本地推理适配，拥有消费级 GPU 或多种后端的开发者更快获得自托管选项。该版本属于预发布构建，兼容性仍需按硬件和量化方案验证。", "published_at": "2026-12-24T21:02:10+08:00", "source": "ggml-org / llama.cpp", "summary": "llama.cpp 的 b13688 预发布版本加入 GLM-5.4 文本模型加载与推理支持，并处理共享层、稀疏注意力和多序列解码路径。", "title": "llama.cpp 增加 GLM-5.4 文本模型支持", "url": "https://github.com/ggml-org/llama.cpp/releases/tag/b13688", "evidence": "https://github.com/Tencent-Hunyuan/Hy4.1-flash"}, {"category": "开源与研究", "impact": "本地或边缘部署的视频理解服务可以更直接地接入现有 API 形态，减少把视频先转成帧或外部服务的工程拼接。它仍是高频预发布构建，性能和模型覆盖面尚未形成稳定版本承诺。", "published_at": "2026-12-25T07:19:03+08:00", "source": "ggml-org / llama.cpp", "summary": "llama.cpp b13707 预发布版本新增服务端通过 vllm-d3 在 /v1/systemone 读取视频的路径，同日的连续构建还覆盖 Intel Xe2 协同矩阵和多模态文本切分等改动。", "title": "llama.cpp 为 vLLM-D3 增加视频输入服务端读取支持", "url": "https://github.com/ggml-org/llama.cpp/releases/tag/b13707"}, {"category": "开源与研究", "impact": "开发者和采购方多了一个近期代码能力的外部参照，可以用来观察模型在独立测试中的相对变化。该分数依赖评测平台自己的题集、评分和时间点，不能直接外推到所有真实项目。", "published_at": "2026-12-25T02:08:00+08:00", "source": "Artificial Analysis", "summary": "Artificial Analysis 的更新显示，DeepRSI v1.1 在其 AI coding benchmark 上达到 94.2%，高于同页列出的 Gemini Helium 3 Pro 93.8%。这是独立平台的评测更新，不是模型厂商的新版本发布。", "title": "独立评测平台发布 DeepRSI v1.1 编程评测结果", "url": "https://artificialanalysis.ai/articles/deeprsi-v1-1"}]}, {"date": "2026-12-24", "items": [{"category": "大模型与多模态", "impact": "团队可以在自有环境中评测和微调。许可证对部分大型模型服务商的商业使用另设安全审查条件。", "published_at": "2026-12-23T19:21:22+08:00", "source": "智谱模型仓库", "summary": "智谱把 GLM-5.4 权重上传至 Hugging Face，并列出 vLLM、SGLang 等部署方案。", "title": "智谱开放 GLM-5.4 模型权重", "url": "https://huggingface.co/zai-org/GLM-5.4", "evidence": "https://huggingface.co/zai-org/GLM-5.4/blob/main/LICENSE"}, {"category": "智能体与编程", "impact": "用户可在 2027 年 3 月 24 日零点前从最新版客户端的「设置 → 备份与迁移」下载备份。迁往 WorkBuddy 需使用个人版账号。", "published_at": "2026-12-24T00:00:00+08:00", "source": "腾讯迁移入口", "summary": "腾讯自 12 月 24 日零点起停止 QClaw 的日常办公功能，保留数据备份与迁移。", "title": "腾讯 QClaw 停运，仍可下载备份", "url": "https://qclaw.qq.com/migration", "evidence": "https://www.ithome.com/1/006/528.htm"}, {"category": "智能体与编程", "impact": "开发者运行批处理时能直接看到工具进展，还可逐次指定推理强度、联网搜索和记忆读取选项。", "published_at": "2026-12-23T09:47:07+08:00", "source": "OpenAI 发布说明", "summary": "Codex 0.180.0 可以跟踪长时间运行的 MCP 任务直到完成，并在终端界面和 codex exec 中显示实时进度。", "title": "Codex 可持续跟踪长时间运行的工具任务", "url": "https://github.com/openai/codex/releases/tag/rust-v0.180.0"}, {"category": "政策监管", "impact": "这项提议针对少数前沿开发者，尚未成为美国联邦法规。", "published_at": "2026-12-24T04:56:00+08:00", "source": "奥尔特曼原帖", "summary": "萨姆·奥尔特曼提出，为可能造成灾难性伤害的先进 AI 系统设定统一能力上限，超过上限须提交安全论证。", "title": "奥尔特曼建议美国设立前沿 AI 监管机构", "url": "https://x.com/sama/status/2135841878721589325", "evidence": "https://techcrunch.com/2026/12/23/sam-altman-proposes-a-new-federal-agency-says-ai-safety-requires-the-attention-of-the-federal-government/"}, {"category": "大模型与多模态", "impact": "开发者可用已发布的 BF16 权重和推理代码搭建素材检索工具。截稿时，4 位量化版仍标注为待发布。", "published_at": "2026-12-23T17:54:36+08:00", "source": "商汤模型卡", "summary": "SenseNova-Decision-4B 能对候选答案打分、在图片中框选目标，还能标出视频事件的起止时间。", "title": "商汤发布 40 亿参数决策模型", "url": "https://huggingface.co/sensenova/SenseNova-Decision-4B", "evidence": "https://github.com/OpenSenseNova/SenseNova-Decision"}, {"category": "大模型与多模态", "impact": "创作者能保留布景，只调整光线或角色表情。这项能力目前通过 Voyager 向部分企业和研究机构预览。", "published_at": "2026-12-23T08:00:00+08:00", "source": "OpenAI 研究演示", "summary": "OpenAI 展示了艺术家如何用 GPT-Ada 编写代码、调用专业三维工具，分别构建角色、环境和运镜。", "title": "OpenAI 展示可逐项修改的三维动画", "url": "https://openai.com/index/animating-worlds/"}, {"category": "机器人与具身智能", "impact": "公司把年产一万台列为分阶段扩建目标，尚未公布实际量产或交付数量。", "published_at": "2026-12-23T20:00:56+08:00", "source": "FF Robotics 公告", "summary": "FF Robotics 宣布圣贝纳迪诺新厂投入运营，首阶段用于多款机器人的工程开发、试装和测试。", "title": "FF Robotics 加州新厂启动试装和测试", "url": "https://investors.ff.com/news-releases/news-release-details/ff-robotics-ffr-begins-operations-new-robotics-manufacturing-facility-advancing-phase-two-its-built-usa/"}, {"category": "政策监管", "impact": "通知还鼓励企业开发物流追踪、共同配送等数据服务，为仓储和运输企业列出了具体应用场景。", "published_at": "2026-12-23T08:47:53+08:00", "source": "国家发展改革委", "summary": "国家发展改革委、国家数据局提出，依托人工智能应用中试基地等推广智能立体仓库、智能装卸设备和无人配送车。", "title": "两部门公布智慧物流应用方向", "url": "https://www.ndrc.gov.cn/xxgk/zcfb/tz/202612/t20261223_1410783.html"}, {"category": "芯片与算力", "impact": "这组数据来自 12 月 9 日至 10 日的生产流量。两段时间的请求构成和机器数量也有变化，提速幅度不能直接套用到其他部署。", "published_at": "2026-12-24T04:11:04+08:00", "source": "Cloudflare 技术博客", "summary": "Cloudflare 把分词、编码、预填充和生成拆开调度。调整后，DeepSeek V4.1 Flash 服务中 95% 的请求在 4.96 秒内收到首个词元，此前这一数值为 10.31 秒。", "title": "Cloudflare 披露缩短 DeepSeek 响应等待的实测结果", "url": "https://blog.cloudflare.com/tepd-disaggregation/"}, {"category": "开源与研究", "impact": "这给内存受限的本地部署提供了选择，但首次响应也变慢，测试中等待时间从约 72–82 毫秒升至 166 毫秒。", "published_at": "2026-12-23T23:04:49+08:00", "source": "Inferrax 发布记录", "summary": "开源引擎 Inferrax 0.1.0 按需读取混合专家模型的权重。项目方用 64 GiB 的 M5 Max 测试 Mistral 5 95B，测得一组配置的峰值内存为 23.19 GiB。", "title": "Inferrax 在 Mac 上按需加载模型参数", "url": "https://github.com/erfanzar/inferrax/releases/tag/v0.1.0"}, {"category": "智能体与编程", "impact": "团队可以先审核建议，再把常用的测试步骤或代码规范留给后续会话复用。", "published_at": "2026-12-23T08:58:54+08:00", "source": "LangChain 发布记录", "summary": "LangChain 在 deepagents-code 0.2.30 中更新了 /remember 命令。多次收到相同纠正后，工具会提议把这条经验写成项目技能。", "title": "Deep Agents 可把反复纠正的做法整理成项目技能", "url": "https://github.com/langchain-ai/deepagents/releases/tag/deepagents-code%3D%3D0.2.30"}, {"category": "行业应用", "impact": "例如，客服团队可以同时判断工单的语言、优先级和归属部门，减少重复提交长文本的开销。", "published_at": "2026-12-24T01:06:31+08:00", "source": "Baseten 工程团队", "summary": "Baseten 解释了其决策模型为何适合把针对同一材料的多个判断合并成一次请求，让模型只处理一次共享内容。", "title": "Baseten 展示如何减少批量分类的重复计算", "url": "https://www.baseten.co/blog/inference-engineering-for-decision-models/"}]}, {"date": "2026-12-23", "items": [{"category": "大模型与多模态", "impact": "可以先试批量提取和分类。月之暗面称，处理复杂任务时 K3.1 Pro 仍有优势，Flash 的 API 和权重计划未来几周开放。", "published_at": "2026-12-22T10:04:00+08:00", "source": "月之暗面", "summary": "Kimi K3.2 Flash 支持 100 万 token 上下文，可直接读图片和视频，正陆续进入 Kimi Work、Kimi Code、网页和 App。", "title": "Kimi 首款 Flash 模型开始推送", "url": "https://www.kimi.ai/blog/kimi-k3-2-flash", "evidence": "https://aidchot.com/items/syk5gs46z7a0e20kcifv9zrsz"}, {"category": "芯片与算力", "impact": "工程师可让模型根据仿真报告反复修改电路。团队尚未完成先进工艺下的整芯片流片签核。", "published_at": "2026-12-22T12:11:34+08:00", "source": "MiniMax", "summary": "MiniMax 宣布与四家国产芯片设计软件企业合作。团队称，M4 调用七款工具，从电路代码做到物理版图，原型通过两类 FPGA 验证。", "title": "MiniMax 用 M4 设计百万门级加速器", "url": "https://www.minimax.cn/blog/eda-chip-design"}, {"category": "开源与研究", "impact": "在 OpenAI 内部，涉及模型推理的研究任务须先有获批的安全评估覆盖，系统会自动拦截超出批准范围的任务。", "published_at": "2026-12-22T20:00:00+08:00", "source": "OpenAI 研究团队", "summary": "OpenAI 公开了一份删节版训练安全评估，并披露曾暂停大规模智能体协作实验近六周，复测后才逐步恢复。", "title": "OpenAI 披露为何暂停大规模智能体实验", "url": "https://openai.com/index/openai-safety-cases-update/"}, {"category": "机器人与具身智能", "impact": "酒店若要从送物扩展到整理毛巾，需考虑选配三指手的成本，以及抓取失败时由谁接手。", "published_at": "2026-12-22T13:01:05+08:00", "source": "爱范儿原文", "summary": "爱范儿介绍了自变量新发布的轮式双臂机器人「椰仔」。它搭载 WALL-B，可通过 60 厘米宽的门，双臂协同最大负载 6 公斤。", "title": "「椰仔」如何在客房里取放物品", "url": "https://www.ifanr.com/1703310", "evidence": "https://x2robot.com/product/xcocobot"}, {"category": "开源与研究", "impact": "本地部署还要算上系统内存和 SSD。仅必需的查找表就占 110.60 GB，下载主模型并不够。", "published_at": "2026-12-23T04:44:38+08:00", "source": "ISTA-DASLab 模型卡", "summary": "ISTA-DASLab 发布了针对 DeepSeek V4.1 Flash 1214 的三套 GGUF 文件。团队称配合 Strata 可用 12 GB 显存运行，最小一套仍占 214.44 GB 磁盘。", "title": "DeepSeek V4.1 Flash 有了三档社区量化版", "url": "https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF", "evidence": "https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF/commit/e3b40f1c249b5dc025d807101283a0dff84183bc"}, {"category": "行业应用", "impact": "驾驶员可用自然语言调节空调、查找目的地。混合架构可在断网时维持对话，其他车型将分批跟进。", "published_at": "2026-12-23T00:00:00+08:00", "source": "Google Cloud", "summary": "Google 公布新一代安吉星助手的集成方案，首款搭载车型为 2027 款凯迪拉克 LYRIQ。", "title": "通用汽车将把 Gemini 接入安吉星", "url": "https://blog.google/innovation-and-ai/infrastructure-and-cloud/google-cloud/gm-onstar-gemini-cadillac-lyriq/"}, {"category": "行业应用", "impact": "分析师可先按营收增速和利润率筛选公司，再沿引用核对原始披露，减少在多份财报之间切换。", "published_at": "2026-12-23T03:00:00+08:00", "source": "OpenAI 产品公告", "summary": "OpenAI 更新金融服务版，引入 LSEG 一致预期和 Grata 私营公司数据，并改进财报检索。", "title": "ChatGPT 金融版新增公司筛选器", "url": "https://openai.com/index/chatgpt-financial-services-updates/"}, {"category": "智能体与编程", "impact": "企业验收智能体时也可分开记录漏做和越权。例如，生成了正确的邮件却擅自发送，仍是一次越权。", "published_at": "2026-12-23T03:20:00+08:00", "source": "Google DeepMind 访谈", "summary": "负责后训练的 Melvin Johnson 介绍，团队每天做盲测，把暴露的问题转成训练任务，并分别追踪过早放弃和擅自扩大范围。", "title": "Google 披露 Gemini 如何衡量智能体越界", "url": "https://blog.google/innovation-and-ai/models-and-research/google-deepmind/gemini-post-training-qa-melvin-johnson/"}, {"category": "芯片与算力", "impact": "这次测试多用了约 40% 的推理 token。部署团队要同时看准确率、时延和单次成本。", "published_at": "2026-12-22T13:08:06+08:00", "source": "SGLang 发布说明", "summary": "SGLang 1.0.1 可在推理时重复运行模型中间层。项目方报告，gpt-oss-20b 在低推理强度下的 AIME 2025 得分提高 7.6 分。", "title": "SGLang 新增无需重训的推理选项", "url": "https://github.com/sgl-project/sglang/releases/tag/v1.0.1"}, {"category": "智能体与编程", "impact": "开发者可让智能体持续工作到验证结果，再把完整记录交给同事复核。", "published_at": "2026-12-22T18:06:34+08:00", "source": "OpenCode 发布说明", "summary": "OpenCode 2.6.7 在更多兼容的 Responses API 模型上开放持续执行，还能导出 Markdown 或 JSON 会话记录。", "title": "OpenCode 扩大持续执行模式的支持范围", "url": "https://github.com/anomalyco/opencode/releases/tag/v2.6.7"}, {"category": "智能体与编程", "impact": "对自动写日报、更新表格的用户，这有助于降低重复写入风险。该版本仍在测试。", "published_at": "2026-12-23T00:56:09+08:00", "source": "OpenClaw 发布说明", "summary": "OpenClaw 2026.12.21-beta.1 可按对话暂停或恢复自动化。重启后已停止的任务会保持停止，中断重试也会跳过已报告完成的写入。", "title": "OpenClaw 测试版改进定时任务恢复", "url": "https://github.com/openclaw/openclaw/releases/tag/v2026.12.21-beta.1"}, {"category": "智能体与编程", "impact": "批量改图的团队可以把每次修改关联到原始请求，也更容易追踪不同流程的成本。", "published_at": "2026-12-23T03:29:29+08:00", "source": "OpenAI Python SDK", "summary": "OpenAI Python SDK 3.75.0 可用已保存的请求编号或图片引用发起编辑，还能按模型系列和 API 来源筛选费用。", "title": "OpenAI Python 工具包支持按请求编号改图", "url": "https://github.com/openai/openai-python/releases/tag/v3.75.0"}], "note": "时间均为北京时间。「椰仔」标注爱范儿原文刊发时间，厂商只披露了发布日。"}], "boards": [{"url": "https://github.com/trending?since=daily", "since": "daily", "language": "", "items": [{"rank": 1, "repo": "Thysrael/Horizon", "description": "📡 Your own AI-powered news radar. Generates daily briefings in English & Chinese. | 用 AI 构建你专属的新闻雷达", "language": "Python", "stars": 19909, "forks": 2741, "stars_period": 1276}, {"rank": 2, "repo": "0x0funky/agent-sprite-forge", "description": "Agent skills that turn a request into 2D game art: characters, moves, maps, and now whole games you can play in the browser.", "language": "Python", "stars": 8215, "forks": 775, "stars_period": 512}, {"rank": 3, "repo": "nextlevelbuilder/ui-ux-pro-max-skill", "description": "An AI skill that provides design intelligence for building professional UI/UX across multiple platforms.", "language": "Python", "stars": 173257, "forks": 17973, "stars_period": 1299}, {"rank": 4, "repo": "google/or-tools", "description": "Google's Operations Research tools:", "language": "C++", "stars": 15455, "forks": 2693, "stars_period": 207}, {"rank": 5, "repo": "kalil0321/reverse-api-engineer", "description": "Reverse engineer any website into a typed API client. Works with Claude Code, Codex, Cursor and OpenCode.", "language": "Python", "stars": 13215, "forks": 1208, "stars_period": 1380}, {"rank": 6, "repo": "anthropics/claude-code-action", "description": "", "language": "TypeScript", "stars": 11074, "forks": 2422, "stars_period": 253}, {"rank": 7, "repo": "thesysdev/openui", "description": "The Open Standard for Generative UI", "language": "TypeScript", "stars": 26964, "forks": 1754, "stars_period": 938}, {"rank": 8, "repo": "alibaba/open-code-review", "description": "Secure, fast, efficient, battle-tested at Alibaba's scale. Hybrid architecture code review tool: deterministic pipelines + LLM Agent, precise line-level comments, built-in multi-language ruleset (NPE, thread-safety, XSS, SQL injection), OpenAI & Anthropic compatible.", "language": "Go", "stars": 61987, "forks": 4803, "stars_period": 433}, {"rank": 9, "repo": "google-gemini/demolab", "description": "Skills, prompts, and scripts used to build and reproduce Gemini model demos", "language": "JavaScript", "stars": 10888, "forks": 669, "stars_period": 740}, {"rank": 10, "repo": "future-agi/future-agi", "description": "Open-source, end-to-end platform for evaluating, observing, and improving LLM and AI agent applications. Tracing · Evals · Simulations · Datasets · Gateway · Guardrails. Self-hostable. Apache 2.0.", "language": "Python", "stars": 6605, "forks": 804, "stars_period": 906}], "fetched_at": "2026-12-27T13:56:46+08:00", "failed": false, "unknown_language": false, "incomplete": false}]}</script>
 <script>
 "use strict";
 const byId=id=>document.getElementById(id);
-const {topics, issues}=JSON.parse(byId("data").textContent);
+const {topics, issues, boards}=JSON.parse(byId("data").textContent);
 const el=(tag,cls="",value="")=>{
   const node=document.createElement(tag);node.className=cls;node.textContent=value;return node;
 };
+async function switchView(){
+  const showBoard=location.hash==="#trending";
+  byId("brief-view").hidden=showBoard;
+  byId("board-view").hidden=!showBoard;
+  document.querySelector(".time").hidden=showBoard||!issues.length;
+  byId("stats").hidden=showBoard;
+  byId(showBoard?"board-link":"news-link").setAttribute("aria-current","page");
+  byId(showBoard?"news-link":"board-link").removeAttribute("aria-current");
+  if(!showBoard)return;
+  if(location.protocol==="file:"){
+    githubBoard(boards);
+    return;
+  }
+  try{
+    const response=await fetch("/api/trending",{credentials:"omit",cache:"no-store"});
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    if(!Array.isArray(data.boards))throw Error();
+    githubBoard(data.boards);
+  }catch{
+    githubBoard(boards,false,"无法连接热榜服务，当前为离线快照。");
+  }
+}
+window.addEventListener("hashchange",switchView);
+switchView();
 const themePicker=byId("theme");
 const themes=new Set(["coast","dark","paper"]);
 let savedTheme="coast";

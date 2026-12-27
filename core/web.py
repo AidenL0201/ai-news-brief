@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import admin, config, db, llm, notify
 from . import digest as news
-from . import service
+from . import service, trending
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -93,6 +93,12 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path in ("/", "/reader"):
             return self._send((ROOT / "index.html").read_bytes(), "text/html")
+        if path == "/api/trending":
+            try:
+                # Read cached public fields only. Network refresh requires admin access.
+                return self._json({"boards": trending.public_boards(llm.load_settings())})
+            except (OSError, ValueError, TypeError):
+                return self._json({"error": "无法加载热榜"}, 500)
         if path.startswith("/daily/"):
             candidate = (ROOT / path.lstrip("/")).resolve()
             if ROOT / "daily" in candidate.parents and candidate.is_file() and candidate.suffix == ".md":
@@ -117,7 +123,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(b"", "text/plain", 303, Location="/admin/login")
                 page = "admin.html" if logged_in else "login.html"
                 if path == "/dashboard":
-                    page = "dashboard.html"
+                    page = (TEMPLATES / "dashboard.html").read_text(encoding="utf-8")
+                    return self._send(news.with_trending_view(page).encode(), "text/html")
                 return self._send((TEMPLATES / page).read_bytes(), "text/html")
             except (OSError, ValueError, KeyError, TypeError):
                 return self._json({"error": "无法加载，请检查本机配置文件"}, 500)
@@ -125,7 +132,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
-        service_api = path in ("/api/generate", "/api/publish", "/api/sources", "/api/pool/collect", "/api/pool/select")
+        tasks = ("/api/generate", "/api/publish", "/api/pool/collect", "/api/pool/select", "/api/trending/refresh")
+        service_api = path in tasks or path == "/api/sources"
         if not service_api and path not in ("/api/admin/login", "/api/admin/logout", "/api/admin/config"):
             return self._json({"error": "未找到"}, 404)
         # Custom header requires a preflight for cross-origin JS. No CORS is allowed.
@@ -138,9 +146,11 @@ class Handler(BaseHTTPRequestHandler):
             token = self._token()
             if not bearer and path != "/api/admin/login" and not admin.authenticated(ROOT, token):
                 return self._json({"error": "请重新登录"}, 401)
-            if path in ("/api/generate", "/api/publish", "/api/pool/collect", "/api/pool/select"):
+            if path in tasks:
                 try:
-                    if path == "/api/pool/collect":
+                    if path == "/api/trending/refresh":
+                        result = service.refresh_trending()
+                    elif path == "/api/pool/collect":
                         result = service.collect()
                     elif path == "/api/pool/select":
                         length = int(self.headers.get("Content-Length", "0"))

@@ -40,6 +40,11 @@ textarea{resize:vertical;min-height:88px}
 #source_pool article strong{overflow-wrap:anywhere;flex:1}
 #source_pool article .grid{margin:12px 0 10px}
 #source_pool .rows{margin-top:14px}
+#source_pool .trend-link{color:#08765e;text-decoration:underline;text-underline-offset:3px}
+#source_pool .line small{overflow-wrap:anywhere;max-width:100%}
+#source_pool .board-help{grid-column:1/-1}
+#source_pool article{scroll-margin:20px}
+#source_pool .options>*{min-width:0}
 #source_pool .line small{font-size:13px}
 #source_pool .remove{margin:0}
 #source_pool .edit{border:0;background:#eef6f4;color:#08765e;padding:5px 10px}
@@ -68,7 +73,7 @@ textarea{resize:vertical;min-height:88px}
 <label>单个渠道默认上限<input type="number" min="1" max="50" name="default_max_items" required></label>
 </div>
 <p>按优先级轮流从启用的渠道取稿。数字越大越先入池，单源上限留空时使用默认值。变更渠道后请重新采集，历史批次保留原内容。</p>
-<div class="line"><h2 id="sources-count">采集渠道</h2><button class="add" type="button">＋ 添加渠道</button></div>
+<div class="line"><h2 id="sources-count">采集渠道</h2><a class="trend-link" href="/reader#trending">查看热榜 ↗</a><button type="button" class="add-board add">＋ GitHub 热榜</button><button class="add add-source" type="button">＋ 添加渠道</button></div>
 <div class="rows"></div>
 </section>
 <section id="selection" hidden>
@@ -127,10 +132,13 @@ textarea{resize:vertical;min-height:88px}
 <template id="source">
 <label class="wide">来源名称<input name="name" required></label>
 <label class="address">订阅地址<input name="url" type="url" placeholder="RSS/Atom 地址或 https://x.com/账号" required></label>
-<label>渠道类型<select name="kind"><option value="">自动识别</option><option value="rss">RSS / Atom</option><option value="release">Atom 版本发布</option><option value="github">GitHub Releases API</option><option value="x">公开 X 账号</option><option value="json_x">Follow Builders</option><option value="aria_x">阿梨 · X 原帖</option></select></label>
+<label>渠道类型<select name="kind"><option value="">自动识别</option><option value="rss">RSS / Atom</option><option value="release">Atom 版本发布</option><option value="github">GitHub Releases API</option><option value="github_trending">GitHub 热榜</option><option value="x">公开 X 账号</option><option value="json_x">Follow Builders</option></select></label>
 <label>来源分层<select name="tier"><option value="custom">自定义</option><option value="official">官方</option><option value="release">版本发布</option><option value="analysis">媒体</option><option value="priority_x">关注账号</option><option value="curated_x">X 精选</option></select></label>
 <label>优先级（0–100）<input type="number" name="priority" min="0" max="100" placeholder="50"></label>
-<label>单源上限<input type="number" name="max_items" min="1" max="50" placeholder="使用默认值"></label>
+<label><span class="limit">单源上限</span><input type="number" name="max_items" min="1" max="50" placeholder="使用默认值"></label>
+<label data-board class="wide" hidden>榜单周期<select name="since"><option value="daily">日榜</option><option value="weekly">周榜</option><option value="monthly">月榜</option></select></label>
+<label data-board class="wide" hidden>编程语言（留空为全部）<input name="language" maxlength="60" placeholder="如 python、typescript、c++"></label>
+<small data-board class="board-help" hidden>按 GitHub 原榜顺序展示，项目数以实际榜单为限。仅本期发布的版本参与 AI 选题。保存后可在<a class="trend-link" href="/dashboard">任务面板</a>单独刷新榜单。</small>
 </template>
 <template id="channel">
 <label>渠道类型<select name="type"><option value="feishu">飞书</option><option value="dingtalk">钉钉</option><option value="wecom">企业微信</option><option value="slack">Slack</option><option value="discord">Discord</option><option value="webhook">通用 Webhook</option></select></label>
@@ -172,7 +180,7 @@ function fill(node,values){
 function read(node){
   const data={}
   for(const f of node.querySelectorAll('[name]')){
-    if(node.id==='source_pool' && f.closest('article'))continue
+    if((node.id==='source_pool' && f.closest('article')) || f.closest('[data-board][hidden]'))continue
     data[f.name]=f.type==='checkbox'?f.checked:f.type==='number'?f.valueAsNumber:f.value.trim()
   }
   return data
@@ -198,7 +206,34 @@ function addRow(values,existing){
     edit.className='edit'
     const details=document.createElement('small')
     const tier=node.querySelector('[name=tier]')
-    details.textContent=tier.selectedOptions[0]?.textContent+' · 优先级 '+(values.priority??50)
+    const field=name=>grid.querySelector('[name="'+name+'"]')
+    const kind=field('kind'),since=field('since'),language=field('language'),url=field('url')
+    let originalURL=kind.value==='github_trending'?'':url.value
+    function updateBoard(){
+      const board=kind.value==='github_trending'
+      for(const field of grid.querySelectorAll('[data-board]'))field.hidden=!board
+      node.querySelector('.limit').textContent=board?'上榜项目数（1–50）':'单源上限'
+      if(board){
+        if(!url.readOnly)originalURL=url.value
+        const slug=language.value.trim().toLowerCase().replaceAll(' ','-')
+        url.value='https://github.com/trending'+(slug?'/'+encodeURIComponent(slug).replaceAll('%2B','+'):'')+'?since='+since.value
+        details.textContent=since.selectedOptions[0].textContent+' · '+(slug||'全部语言')+' · 前 '+(field('max_items').value||$('#source_pool [name=default_max_items]').value)+' 名'
+      }else{
+        if(url.readOnly)url.value=originalURL
+        details.textContent=tier.selectedOptions[0]?.textContent+' · 优先级 '+(field('priority').value||50)
+      }
+      url.readOnly=board
+    }
+    field('name').oninput=()=>{node.querySelector('strong').textContent=field('name').value||'新来源'}
+    kind.onchange=()=>{
+      if(kind.value==='github_trending'){
+        if(!field('name').value)field('name').value='GitHub 热榜'
+        if(!field('max_items').value)field('max_items').value='10'
+      }
+      updateBoard()
+    }
+    for(const input of [language,since,field('max_items'),field('priority'),tier])input.oninput=updateBoard
+    updateBoard()
     line.insertBefore(details,remove)
     line.insertBefore(edit,remove)
     function toggle(open){
@@ -225,6 +260,12 @@ function addRow(values,existing){
   $('#'+key+' .rows').append(node)
   if(!existing){changed();node.querySelector('[name=id]').focus()}
 }
+function newBoard(){
+  const ids=new Set(Array.from(document.querySelectorAll('#source_pool article [name=id]'),f=>f.value.toLowerCase()))
+  let id='github-trending',n=2
+  while(ids.has(id))id='github-trending-'+n++
+  addRow({id,name:'GitHub 热榜',kind:'github_trending',tier:'release',priority:90,max_items:10,enabled:true,since:'daily',language:''},false)
+}
 function render(){
   dirty=false
   for(const tab of document.querySelectorAll('nav button')) tab.classList.toggle('active',tab.dataset.key===key)
@@ -239,7 +280,8 @@ function render(){
     if(key==='source_pool')fill(section,state.source_pool)
     for(const item of (key==='source_pool'?state.news_sources:state[key])) addRow(item,true)
     if(key==='source_pool')countSources()
-    section.querySelector('.add').onclick=()=>addRow({enabled:key==='source_pool'},false)
+    if(key==='source_pool')section.querySelector('.add-board').onclick=newBoard
+    section.querySelector('.add:not(.add-board)').onclick=()=>addRow({enabled:key==='source_pool'},false)
     $('#legacy').hidden=!state.legacy
   }else{
     fill(section,state[key])
@@ -285,6 +327,17 @@ $('#logout').onclick=async()=>{
   try{await request('logout',{});dirty=false;location.replace('/admin/login')}
   catch(err){message(err.message,true)}
 }
-request('config').then(data=>{state=data;render()}).catch(err=>message(err.message,true))
+request('config').then(data=>{
+  state=data
+  render()
+  if(location.hash==='#trending'){
+    const first=[...document.querySelectorAll('#source_pool [name=kind]')].find(n=>n.value==='github_trending')
+    if(first){
+      const row=first.closest('article')
+      row.querySelector('.edit').click()
+      row.scrollIntoView({block:'center'})
+    }else $('.add-board').focus()
+  }
+}).catch(err=>message(err.message,true))
 </script>
 </html>

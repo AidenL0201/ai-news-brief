@@ -1,0 +1,129 @@
+<style>
+.gh{--line:var(--rule,#dce5e4);--secondary:var(--gray,#516868);--link:var(--teal,#086b57);--hot:var(--accent,#b7471f);--tint:var(--soft,#edf6f2);margin:24px 0 32px;line-height:1.55}
+.gh [hidden]{display:none!important}
+.gh-head,.gh-controls,.gh-meta,.gh-stats,.gh-name{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px}
+.gh-head{justify-content:space-between}
+.gh-head h2{margin:0;font-size:clamp(23px,3vw,32px);line-height:1.4;letter-spacing:-.02em}
+.gh-controls{font-size:14px}
+.gh select{max-width:100%;font:inherit;border:1px solid var(--control-rule,#cddad9);border-radius:6px;padding:7px 10px}
+.gh a{color:var(--link);text-underline-offset:.24em}
+.gh a:hover{color:var(--hot);text-decoration:underline}
+.gh-meta{color:var(--secondary);font-size:13px;margin:6px 0 16px;gap:4px 12px;overflow-wrap:anywhere}
+.gh-meta b{color:var(--link)}
+.gh-meta a{margin-left:auto}
+.gh-notice{margin:12px 0;font-size:14px;color:var(--hot)}
+.gh-list{list-style:none;padding:0;margin:0;border-top:2px solid var(--link)}
+.gh-row{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:start;gap:16px;border-bottom:1px solid var(--line);padding:20px 4px;break-inside:avoid}
+.gh-rank{font:600 19px/30px Consolas,monospace;text-align:center;color:var(--secondary)}
+.gh-top .gh-rank{color:var(--hot);background:var(--tint);border-radius:5px}
+.gh-info{overflow-wrap:anywhere;min-width:0}
+.gh-name{display:block;color:var(--link);font-size:19px;text-decoration:none}
+.gh-desc{margin:5px 0 0;font-size:15px;line-height:1.6}
+.gh-stats{color:var(--secondary);font-size:13px;margin-top:8px;font-variant-numeric:tabular-nums}
+.gh-lang{display:flex;align-items:center;gap:6px}
+.gh-lang:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--link)}
+.gh-growth{text-align:right;font-size:13px;color:var(--secondary);min-width:115px}
+.gh-growth b{font:600 21px/1.45 Consolas,monospace;display:block;color:var(--hot)}
+.gh-more{margin-top:14px;cursor:pointer}
+.gh-empty{padding:24px 0;color:var(--secondary);font-size:15px}
+@media(max-width:640px){
+ .gh-row{grid-template-columns:30px minmax(0,1fr);gap:8px 10px;padding:16px 0}
+ .gh-growth{grid-column:2;display:flex;gap:8px;align-items:baseline}
+ .gh-growth b{font-size:16px}
+ .gh-name{font-size:17px}
+ .gh-rank{font-size:15px;line-height:26px}
+ .gh-stats{gap:4px 12px}
+ .gh-desc{font-size:14px}
+ .gh-meta a{margin-left:0}
+ .gh-controls{min-width:0;max-width:100%}
+}
+</style>
+<section class="gh" aria-labelledby="gh-title">
+  <div class="gh-head">
+    <h2 id="gh-title">GitHub 热榜</h2>
+    <div class="gh-controls"><select id="gh-picker" aria-label="切换热榜" hidden></select><div id="gh-actions"></div></div>
+  </div>
+  <div class="gh-meta"><b id="gh-filter"></b><span id="gh-stamp"></span><a id="gh-origin" href="https://github.com/trending" target="_blank" rel="noopener noreferrer">查看 GitHub 原榜 ↗</a></div>
+  <div id="gh-notice" class="gh-notice" role="status" hidden></div>
+  <ol id="gh-list" class="gh-list"></ol>
+  <div id="gh-empty" class="gh-empty" hidden></div>
+  <button type="button" class="gh-more" id="gh-more" aria-controls="gh-list" hidden></button>
+</section>
+<script>
+const githubBoard=(()=>{
+  const get=id=>document.getElementById('gh-'+id)
+  const picker=get('picker'),list=get('list'),more=get('more')
+  const periods={daily:'日榜',weekly:'周榜',monthly:'月榜'}
+  const growth={daily:'今日新增',weekly:'本周新增',monthly:'本月新增'}
+  const label=b=>{
+    const language=b.items.find(item=>item.language?.toLowerCase()===b.language)?.language
+    return periods[b.since]+' · '+(language||b.language||'全部语言')
+  }
+  const number=n=>n.toLocaleString('zh-CN')
+  const make=(tag,cls,text='')=>{
+    const node=document.createElement(tag)
+    node.className=cls
+    node.textContent=text
+    return node
+  }
+  let boards=[],compact=false,expanded=false,notice=''
+  function row(item,since){
+    const li=make('li','gh-row'+(item.rank<=3?' gh-top':''))
+    li.value=item.rank
+    const position=make('span','gh-rank',String(item.rank).padStart(2,'0'))
+    const info=make('div','gh-info')
+    const name=make('a','gh-name')
+    name.href='https://github.com/'+item.repo
+    name.target='_blank'
+    name.rel='noopener noreferrer'
+    const [owner,repo]=item.repo.split('/')
+    name.append(owner+' / ',make('strong','',repo))
+    info.append(name)
+    if(item.description)info.append(make('p','gh-desc',item.description))
+    const stats=make('div','gh-stats')
+    if(item.language)stats.append(make('span','gh-lang',item.language))
+    if(item.stars!=null)stats.append(make('span','','★ '+number(item.stars)+' Star'))
+    if(item.forks!=null)stats.append(make('span','',number(item.forks)+' Fork'))
+    info.append(stats)
+    li.append(position,info)
+    if(item.stars_period!=null){
+      const metric=make('div','gh-growth')
+      metric.append(make('b','','+'+number(item.stars_period)),growth[since]+' Star')
+      li.append(metric)
+    }
+    return li
+  }
+  function draw(){
+    const board=boards[picker.selectedIndex],items=board?.items||[]
+    get('filter').textContent=board?label(board)+(items.length?' · '+items.length+' 个项目':''):''
+    get('stamp').textContent=board?.fetched_at?'更新于 '+board.fetched_at.slice(0,16).replace('T',' ')+'（北京时间）':''
+    get('origin').href=board?.url||'https://github.com/trending'
+    const messages=[notice]
+    if(board?.unknown_language)messages.push('GitHub 未识别该编程语言，请检查热榜配置。')
+    else if(board?.failed)messages.push(board.fetched_at?'刷新失败，显示上次成功获取的榜单。':'热榜暂时无法获取。')
+    if(board?.incomplete)messages.push('部分仓库信息缺失，保留原始名次。')
+    const message=messages.filter(Boolean).join(' ')
+    get('notice').hidden=!message
+    get('notice').textContent=message
+    get('empty').hidden=!!items.length||!!board?.failed
+    get('empty').textContent=!board?'暂未启用 GitHub 热榜。':board.fetched_at?'该筛选条件下暂无上榜项目。':
+      compact?'点击「仅刷新热榜」获取排名，或随新闻池一起采集。':'暂无榜单快照，可先查看 GitHub 原榜。'
+    list.replaceChildren(...(compact&&!expanded?items.slice(0,3):items).map(item=>row(item,board.since)))
+    more.hidden=!compact||items.length<=3
+    more.textContent=expanded?'收起榜单':'展开全部 '+items.length+' 个项目'
+    more.setAttribute('aria-expanded',String(expanded))
+  }
+  more.onclick=()=>{expanded=!expanded;draw()}
+  picker.onchange=()=>{expanded=false;draw()}
+  return (data,short=false,warning='')=>{
+    const previous=picker.value
+    boards=data
+    compact=short
+    notice=warning
+    picker.replaceChildren(...boards.map(b=>new Option(label(b),b.url)))
+    if(boards.some(b=>b.url===previous))picker.value=previous
+    picker.hidden=boards.length<2
+    draw()
+  }
+})()
+</script>

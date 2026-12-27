@@ -7,7 +7,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from core import admin, config, notify, web
+from core import admin, config, db, feeds, notify, web
 
 
 class AdminTests(unittest.TestCase):
@@ -149,3 +149,38 @@ class AdminTests(unittest.TestCase):
         settings = config.load_settings()
         self.assertEqual(settings.selection_min_items, 2)
         self.assertEqual(settings.selection_prefer_tiers, ("official", "priority_x"))
+
+    def test_trending_config_refresh_and_public_cache(self):
+        self.enterContext(patch.object(db, "DB_PATH", self.root / "test.db"))
+        db.init()
+        url = "/api/admin/config"
+        refresh = "/api/trending/refresh"
+        self.call(refresh, {}, 401)
+        self.sign_in()
+        state = self.call(url)
+        source = dict(id="chart", name="custom-name", kind="github_trending", enabled=True,
+                      url="https://github.com/trending", language="Python", since="weekly", max_items=8)
+        change = dict(section="news_sources", value=[source], revision=state["revision"])
+        state = self.call(url, change)
+        saved = state["news_sources"][0]
+        self.assertEqual(saved["url"], "https://github.com/trending/python?since=weekly")
+        self.assertEqual((saved["language"], saved["since"], saved["max_items"]), ("python", "weekly", 8))
+        change.update(revision=state["revision"], value=[dict(source, since="yearly")])
+        self.call(url, change, 400)
+        self.call(refresh, {}, 403, origin="cross-site")
+        html = b'<article class="Box-row"><h2><a href="/org/tool">tool</a></h2></article>'
+        with patch.object(feeds, "_request_bytes", return_value=html) as fetch:
+            result = self.call(refresh, {})
+            self.assertEqual(result["errors"], [])
+            self.assertIn("GitHub 热榜", self.call("/dashboard"))
+            cookie, self.cookie = self.cookie, ""
+            cached = self.call("/api/trending")
+            self.assertEqual(cached["boards"][0]["items"][0]["repo"], "org/tool")
+            self.assertNotIn("custom-name", json.dumps(cached))
+            self.call("/api/pool", expected=401)
+            fetch.assert_called_once_with(saved["url"])
+            self.cookie = cookie
+        change["value"] = [dict(source, enabled=False)]
+        self.call(url, change)
+        self.assertEqual(self.call("/api/trending")["boards"], [])
+        self.call(refresh, {}, 400)

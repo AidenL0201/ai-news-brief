@@ -92,11 +92,63 @@ def init() -> None:
           statuses TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_pool_batches_issue ON source_pool_batches(issue_key, id DESC);
+        CREATE TABLE IF NOT EXISTS trending_boards (
+          url TEXT PRIMARY KEY,
+          attempted_at TEXT NOT NULL,
+          snapshot TEXT,
+          error TEXT
+        );
         CREATE TABLE IF NOT EXISTS job_pools (
           job_id INTEGER PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
           batch_id INTEGER NOT NULL REFERENCES source_pool_batches(id)
         );
         """)
+
+
+def _store_boards(db, statuses):
+    # Several configured sources can point at one URL with different item limits.
+    # Among successful snapshots in this batch retain the most complete one.
+    best = {}
+    for status in statuses:
+        url = status.get("board_url")
+        if not url:
+            continue
+        previous = best.get(url, {}).get("trending")
+        current = status.get("trending")
+        if previous and (not current or len(previous["items"]) >= len(current["items"])):
+            continue
+        best[url] = status
+    for status in best.values():
+        board = status.get("trending")
+        # A failed refresh must not erase the last good board. A slower collection
+        # can finish after a newer manual refresh while waiting on Releases.
+        db.execute("""
+            INSERT INTO trending_boards(url,attempted_at,snapshot,error) VALUES(?,?,?,?)
+            ON CONFLICT(url) DO UPDATE SET attempted_at=excluded.attempted_at,
+                snapshot=COALESCE(excluded.snapshot,trending_boards.snapshot), error=excluded.error
+            WHERE excluded.attempted_at >= trending_boards.attempted_at""",
+            (status["board_url"], status["attempted_at"],
+             json.dumps(board, ensure_ascii=False) if board else None, status.get("error")))
+
+
+def save_trending(statuses):
+    with _LOCK, connect() as db:
+        _store_boards(db, statuses)
+
+
+def trending_boards(urls):
+    if not DB_PATH.exists():
+        return {}
+    with connect() as db:
+        # A static rebuild may run before the service has migrated an old database.
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='trending_boards'").fetchone():
+            return {}
+        result = {}
+        for url in urls:
+            row = db.execute("SELECT snapshot,error FROM trending_boards WHERE url=?", (url,)).fetchone()
+            if row:
+                result[url] = dict(json.loads(row["snapshot"] or "{}"), failed=bool(row["error"]), error=row["error"])
+        return result
 
 
 def save_source_pool(slot, entries: list[dict], statuses: list[dict]) -> int:
@@ -107,6 +159,7 @@ def save_source_pool(slot, entries: list[dict], statuses: list[dict]) -> int:
     if failures or any(s.get("warning") or s.get("upstream_errors") for s in statuses):
         status = "failed" if failures == len(statuses) else "partial"
     with _LOCK, connect() as db:
+        _store_boards(db, statuses)
         cur = db.execute("""
             INSERT INTO source_pool_batches(issue_key,after_time,through_time,collected_at,status,
                                             entry_count,source_count,entries,statuses)
