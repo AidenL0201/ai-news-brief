@@ -6,7 +6,7 @@ from datetime import date, datetime
 import json
 from pathlib import Path
 
-from .editions import Schedule, Slot
+from .editions import DAY, LABELS, Schedule, Slot
 from . import db, feeds, llm, trending
 from . import digest as news
 
@@ -56,6 +56,12 @@ def refresh_trending(*, settings=None):
             "errors": [dict(name=r["name"], error=r["error"]) for r in reports if not r["ok"]]}
 
 
+def _collect_entries(slot, settings):
+    sources = _check_sources(settings)
+    specs = [dict(s, max_items=s.get("max_items") or settings.source_pool_default_max_items) for s in sources]
+    return feeds.collect_pool(specs, slot.start, slot.end, limit=settings.source_pool_max_candidates)
+
+
 def collect(*, slot=None, settings=None, now=None) -> dict:
     settings = settings or llm.load_settings()
     now = now or datetime.now(news.CN)
@@ -64,9 +70,7 @@ def collect(*, slot=None, settings=None, now=None) -> dict:
         raise PoolError("当前还没有到可采集的截稿窗口")
     if slot.end > now:
         raise PoolError("该期尚未到截稿时间")
-    sources = _check_sources(settings)
-    specs = [dict(s, max_items=s.get("max_items") or settings.source_pool_default_max_items) for s in sources]
-    data = feeds.collect_pool(specs, slot.start, slot.end, limit=settings.source_pool_max_candidates)
+    data = _collect_entries(slot, settings)
     batch_id = db.save_source_pool(slot, data["entries"], data["statuses"])
     return db.source_pool(batch_id)
 
@@ -117,7 +121,7 @@ def _bind_items(result, candidates, history, limit):
 
 def _edit(batch, slot, settings):
     if batch["status"] == "failed":
-        raise PoolError("所有渠道采集失败，已保存诊断信息，请重试采集")
+        raise PoolError("所有渠道采集失败，请核对渠道状态后重试")
     history = list(news.recent(slot.day, news.load_issues(), slot.edition))
     candidates = list(unique_rows(batch["entries"], history))
     policy = settings.selection()
@@ -139,6 +143,38 @@ def _edit(batch, slot, settings):
                                 {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)}], settings)
     output = _bind_items(result, candidates, history, settings.selection_max_items)
     return news.validate({**output, **slot.metadata()}), len(candidates)
+
+
+def preview_now(edition="auto", *, settings=None, now=None):
+    """Run the editorial pipeline for a rolling window without saving or publishing."""
+    if edition not in ("auto", *LABELS):
+        raise PoolError("请选择自动、早报或晚报")
+    settings = settings or llm.load_settings()
+    now = (now or datetime.now(news.CN)).astimezone(news.CN).replace(microsecond=0)
+    plan = Schedule(settings)
+    day = now.astimezone(plan.zone).date()
+    if edition == "auto":
+        edition = plan.latest(now).edition
+    duration = DAY
+    if edition in plan.times:
+        regular = plan.slot(day, edition)
+        duration = regular.end - regular.start
+    slot = Slot(day, edition, now, now - duration, now)
+    batch = _collect_entries(slot, settings)
+    statuses = batch["statuses"]
+    batch["status"] = db.source_pool_status(statuses)
+    result = {"window": slot.metadata(), "collected": len(batch["entries"]),
+              "sources": [{key: row[key] for key in ("name", "ok", "count", "error", "warning", "upstream_errors")
+                           if key in row} for row in statuses]}
+    try:
+        issue, candidates = _edit(batch, slot, settings)
+    except PoolError as exc:
+        return {**result, "error": str(exc)}
+    except (OSError, RuntimeError):
+        return {**result, "error": "测试生成失败，请检查模型连接和服务配置"}
+    except ValueError:
+        return {**result, "error": "测试稿未通过校验，请检查原文和模型输出"}
+    return {**result, "issue": issue, "candidates": candidates}
 
 
 def _batch_slot(batch):

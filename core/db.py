@@ -151,13 +151,17 @@ def trending_boards(urls):
         return result
 
 
+def source_pool_status(statuses: list[dict]) -> str:
+    failures = sum(not s["ok"] for s in statuses)
+    if failures or any(s.get("warning") or s.get("upstream_errors") for s in statuses):
+        return "failed" if failures == len(statuses) else "partial"
+    return "collected"
+
+
 def save_source_pool(slot, entries: list[dict], statuses: list[dict]) -> int:
     """Append an immutable snapshot. The entries and source health become visible together."""
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    failures = sum(not s["ok"] for s in statuses)
-    status = "collected"
-    if failures or any(s.get("warning") or s.get("upstream_errors") for s in statuses):
-        status = "failed" if failures == len(statuses) else "partial"
+    status = source_pool_status(statuses)
     with _LOCK, connect() as db:
         _store_boards(db, statuses)
         cur = db.execute("""

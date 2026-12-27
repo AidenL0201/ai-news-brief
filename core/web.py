@@ -134,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         tasks = ("/api/generate", "/api/publish", "/api/pool/collect", "/api/pool/select", "/api/trending/refresh")
         service_api = path in tasks or path == "/api/sources"
-        if not service_api and path not in ("/api/admin/login", "/api/admin/logout", "/api/admin/config"):
+        if not service_api and path not in ("/api/admin/login", "/api/admin/logout", "/api/admin/config", "/api/admin/preview"):
             return self._json({"error": "未找到"}, 404)
         # Custom header requires a preflight for cross-origin JS. No CORS is allowed.
         bearer = service_api and self._bearer()
@@ -187,6 +187,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/admin/logout":
                 admin.logout(token)
                 return self._json({"ok": True}, **self._cookie(""))
+            if path == "/api/admin/preview":
+                try:
+                    return self._json(service.preview_now(data.get("edition", "auto")))
+                except service.PoolError as exc:
+                    return self._json({"error": str(exc)}, 400)
             return self._json(admin.save(ROOT, data))
         except admin.Invalid as exc:
             self._json({"error": str(exc)}, 400)

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from core import db, service, config, digest, notify, feishu_card
 from core.editions import Schedule, CN, DAY
 from test_news import article
@@ -172,6 +172,52 @@ class ServiceTests(unittest.TestCase):
             batch = service.collect(slot=slot, settings=settings, now=slot.end)
         with self.assertRaisesRegex(service.PoolError, "所有渠道采集失败"):
             service.select_batch(batch["id"], settings=settings, now=slot.end)
+
+    def test_preview_uses_current_cutoff_and_does_not_save_production_state(self):
+        root = self.path.parent
+        self.enterContext(patch.object(service, "ROOT", root))
+        self.enterContext(patch.object(digest, "ROOT", root))
+        now = datetime(2026, 1, 2, 13, 12, 34, tzinfo=CN)
+        settings = config.Settings("key", schedule_mode="both", schedule_publish=True)
+        draft = root / "drafts" / "2026-01-02-evening.json"
+        digest.write_file(draft, "official draft")
+        status = dict(name="测试源", ok=True, count=1, url="https://example.org/feed?private=1")
+        row = dict(title="测试事件", published_at=now.isoformat(), url="https://example.org/preview",
+                   summary="测试事实", source_name="测试源")
+        answer = {"items": [dict(candidate_id=1, title="测试标题", category=digest.TOPICS[0],
+                                summary="测试事实", impact="具体影响")]}
+        with patch.object(service.feeds, "collect_pool", return_value={"statuses": [status], "entries": [row]}) as collect, \
+                patch.object(service.llm, "chat_json", return_value=answer) as chat, \
+                patch.object(digest, "publish") as publish:
+            morning = service.preview_now(settings=settings, now=now)
+            evening = service.preview_now("evening", settings=settings, now=now)
+            inactive = service.preview_now("evening", settings=config.Settings("key"), now=now)
+        for result, edition, duration in ((morning, "morning", timedelta(hours=14)),
+                                          (evening, "evening", timedelta(hours=10)),
+                                          (inactive, "evening", DAY)):
+            self.assertEqual(result["issue"]["edition"], edition)
+            self.assertEqual(result["issue"]["through"], now.isoformat())
+            self.assertEqual(result["issue"]["after"], (now - duration).isoformat())
+            self.assertEqual(result["issue"]["items"][0]["url"], row["url"])
+            self.assertEqual(result["sources"], [dict(name="测试源", ok=True, count=1)])
+        self.assertEqual(collect.call_args_list[1].args[1:], (now - timedelta(hours=10), now))
+        self.assertEqual(chat.call_count, 3)
+        publish.assert_not_called()
+        self.assertEqual(draft.read_text(encoding="utf-8"), "official draft")
+        self.assertEqual(db.recent_jobs(), [])
+        self.assertEqual(db.recent_source_pools(), [])
+        self.assertFalse((root / "archive").exists())
+
+    def test_preview_preserves_source_diagnostics_when_collection_fails(self):
+        status = dict(name="测试源", ok=False, count=0, error="rate_limited")
+        with patch.object(service.feeds, "collect_pool", return_value={"statuses": [status], "entries": []}), \
+                patch.object(service.llm, "chat_json") as chat:
+            result = service.preview_now("morning", settings=config.Settings("key"),
+                                         now=datetime(2026, 1, 2, 13, tzinfo=CN))
+        self.assertIn("所有渠道采集失败", result["error"])
+        self.assertEqual(result["sources"], [status])
+        self.assertNotIn("issue", result)
+        chat.assert_not_called()
 
 
 if __name__ == "__main__":

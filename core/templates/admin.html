@@ -51,6 +51,13 @@ textarea{resize:vertical;min-height:88px}
 #source_pool .options{grid-template-columns:repeat(4,minmax(0,1fr))}
 #source_pool .options .wide{grid-column:span 2}
 #source_pool .options .address{grid-column:1/-1}
+#preview-controls{align-items:flex-end}
+#preview-start{background:#08765e;color:white;border-color:#08765e}
+#preview-result h3,#preview-result p{margin:0 0 6px;overflow-wrap:anywhere}
+#preview-result a{color:#08765e;text-decoration:underline;text-underline-offset:3px}
+#preview-result details{margin-top:16px}
+#preview-result summary{cursor:pointer;color:#08765e}
+#preview-result ul{padding-left:22px;overflow-wrap:anywhere}
 @media(max-width:640px){#source_pool .options{grid-template-columns:1fr 1fr}#source_pool article .line{gap:7px}#source_pool article strong{min-width:100%}#source_pool .remove{margin-left:auto}}
 [hidden]{display:none!important}
 @media(max-width:640px){.grid{grid-template-columns:1fr;gap:12px}nav{gap:4px;justify-content:space-between}nav button{font-size:14px;padding:9px 1px}section{padding:16px}header b{font-size:15px}main{margin-top:18px}header{gap:10px;font-size:14px}}
@@ -64,6 +71,7 @@ textarea{resize:vertical;min-height:88px}
 <button data-key="model">模型服务</button>
 <button data-key="notifications">通知渠道</button>
 <button data-key="schedule">定时任务</button>
+<button data-key="preview">测试生成</button>
 </nav>
 <form autocomplete="off">
 <section id="source_pool" hidden>
@@ -118,7 +126,17 @@ textarea{resize:vertical;min-height:88px}
 <label>晚报时间<input type="time" name="evening_time" required></label>
 </div>
 </section>
-<footer><output role="status">正在加载配置…</output><button id="save" disabled>保存本页</button></footer>
+<section id="preview" hidden>
+<h2>按当前时间测试生成</h2>
+<p>以点击时刻为截稿时间，使用已保存的新闻源和模型生成预览。预览仅在此页显示，不会发布或发送通知。</p>
+<div class="line" id="preview-controls">
+<label>版次<select id="preview-edition"><option value="auto">自动（最近截稿版次）</option><option value="morning">早报</option><option value="evening">晚报</option></select></label>
+<button id="preview-start" type="button">立即生成预览</button>
+</div>
+<p id="preview-status" role="status"></p>
+<div id="preview-result"></div>
+</section>
+<footer id="config-actions"><output role="status">正在加载配置…</output><button id="save" disabled>保存本页</button></footer>
 </form>
 </main>
 <template id="row">
@@ -191,6 +209,67 @@ function countSources(){
   $('#sources-count').textContent='采集渠道 · '+fields.filter(f=>f.checked).length+' / '+fields.length+' 已启用'
 }
 function changed(){if(key==='source_pool')countSources();dirty=true;message('有未保存的更改')}
+function previewElement(parent,tag,text){
+  const element=document.createElement(tag)
+  element.textContent=text
+  parent.append(element)
+  return element
+}
+function renderPreview(data){
+  const result=$('#preview-result'), window=data.window
+  const stamp=value=>value.slice(0,19).replace('T',' ')
+  const edition=window.edition==='evening'?'晚报':'早报'
+  previewElement(result,'h3',`${window.date} · ${edition}预览`)
+  previewElement(result,'p',`北京时间 ${stamp(window.after)} 至 ${stamp(window.through)}`)
+  const details=document.createElement('details')
+  const failed=data.sources.filter(source=>!source.ok||source.warning||source.upstream_errors).length
+  previewElement(details,'summary',`采集渠道 · ${data.sources.length} 个${failed?' · '+failed+' 个异常':''}`)
+  details.open=failed>0
+  const list=document.createElement('ul')
+  details.append(list)
+  for(const source of data.sources){
+    const parts=[source.name,source.ok?`入池 ${source.count} 条`:`采集失败（${source.error||'未知原因'}）`]
+    if(source.warning)parts.push(source.warning)
+    if(source.upstream_errors)parts.push(`上游异常 ${source.upstream_errors} 个`)
+    previewElement(list,'li',parts.join(' · '))
+  }
+  result.append(details)
+  if(!data.issue)return
+  if(data.issue.note)previewElement(result,'p',data.issue.note)
+  for(const item of data.issue.items){
+    const row=document.createElement('article')
+    previewElement(row,'h3',item.title)
+    previewElement(row,'p',item.summary)
+    previewElement(row,'p','影响：'+item.impact)
+    const meta=previewElement(row,'p',`${item.category} · ${stamp(item.published_at)} · `)
+    const link=previewElement(meta,'a',item.source)
+    link.href=item.url
+    link.target='_blank'
+    link.rel='noopener noreferrer'
+    result.append(row)
+  }
+}
+$('#preview-start').onclick=async()=>{
+  const button=$('#preview-start'), edition=$('#preview-edition'), status=$('#preview-status')
+  if(button.disabled)return
+  button.disabled=true
+  edition.disabled=true
+  status.classList.remove('error')
+  status.textContent='正在采集新闻并生成预览…'
+  $('#preview-result').replaceChildren()
+  try{
+    const data=await request('preview',{edition:edition.value})
+    renderPreview(data)
+    if(data.error)throw Error(data.error)
+    status.textContent=`采集 ${data.collected} 条 · 送审 ${data.candidates} 条 · 生成 ${data.issue.items.length} 条`
+  }catch(err){
+    status.classList.add('error')
+    status.textContent=err.message
+  }finally{
+    button.disabled=false
+    edition.disabled=key!=='preview'
+  }
+}
 function addRow(values,existing){
   const source=key==='source_pool'
   const node=$('#row').content.firstElementChild.cloneNode(true)
@@ -275,6 +354,11 @@ function render(){
     for(const f of section.querySelectorAll('input,select,textarea')) f.disabled=section.hidden
     if(section.hidden) for(const f of section.querySelectorAll('[type=password]')) f.value=''
   }
+  $('#config-actions').hidden=key==='preview'
+  if(key==='preview'){
+    $('#preview-edition').disabled=$('#preview-start').disabled
+    return
+  }
   const section=$('#'+key)
   if(key==='source_pool'||Array.isArray(state[key])){
     section.querySelector('.rows').replaceChildren()
@@ -296,12 +380,11 @@ for(const tab of document.querySelectorAll('nav button')) tab.onclick=()=>{
   key=tab.dataset.key
   render()
 }
-form.oninput=changed
-form.onchange=changed
+form.oninput=form.onchange=()=>{if(key!=='preview')changed()}
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}}
 form.onsubmit=async e=>{
   e.preventDefault()
-  if(busy||!state)return
+  if(busy||!state||key==='preview')return
   const section=$('#'+key)
   const value=Array.isArray(state[key])?Array.from(section.querySelectorAll('article'),read):read(section)
   if(key==='source_pool'){
@@ -330,6 +413,7 @@ $('#logout').onclick=async()=>{
 }
 request('config').then(data=>{
   state=data
+  if(location.hash==='#preview')key='preview'
   render()
   if(location.hash==='#trending'){
     const first=[...document.querySelectorAll('#source_pool [name=kind]')].find(n=>n.value==='github_trending')

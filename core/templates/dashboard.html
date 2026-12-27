@@ -12,7 +12,7 @@ a{color:#086b57}
 #gh-actions{display:flex;gap:8px;align-items:center}
 summary{cursor:pointer;color:#086b57}
 </style>
-<h1>AI 前沿简报服务</h1><p><a href="/admin">管理信息源、模型、通知和定时任务 →</a></p>
+<h1>AI 前沿简报服务</h1><p><a href="/admin">管理信息源、模型、通知和定时任务 →</a> · <a href="/admin#preview">按当前时间测试生成</a></p>
 <div class=grid><div class=card><b>当前期号</b><div id=date></div></div><div class=card><b>模型</b><div id=model></div></div><div class=card><b>调度</b><div id=schedule></div></div><div class=card><b>通知</b><div id=notify></div></div></div><p><button onclick="collect()">只采集新闻池</button><button onclick="selectPool()">从当前池生成草稿</button><button onclick="run('/api/generate')">重新采集并生成</button><button onclick="run('/api/publish')">重新采集、生成并发布</button><a href="/reader" style="margin-left:10px">阅读归档</a></p><pre id=out></pre>
 __TRENDING_VIEW__
 <h2>当前新闻池</h2><div id=pool class=card>正在加载…</div>

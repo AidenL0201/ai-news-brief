@@ -82,6 +82,17 @@ class AdminTests(unittest.TestCase):
             self.call("/api/generate", {})
             generate.assert_called_once_with(False)
 
+    def test_preview_requires_admin_and_same_origin(self):
+        path = "/api/admin/preview"
+        self.call(path, {}, 401)
+        self.sign_in()
+        self.assertIn("立即生成预览", self.call("/admin"))
+        self.call(path, {}, 403, "cross-site")
+        self.call(path, {"edition": "invalid"}, 400)
+        with patch.object(web.service, "preview_now", return_value={"collected": 0}) as preview:
+            self.assertEqual(self.call(path, {"edition": "evening"}), {"collected": 0})
+            preview.assert_called_once_with("evening")
+
     def test_edit(self):
         self.sign_in()
         url = "/api/admin/config"
