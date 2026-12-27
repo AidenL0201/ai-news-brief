@@ -1,8 +1,8 @@
 # AI 前沿简报
 
-一个可独立部署的 AI 新闻早晚报服务。服务从 RSS/Atom 新闻源收集候选内容，调用 OpenAI 兼容的大模型生成结构化日报，经过时间窗口、分类、链接和查重校验后归档，并向配置的机器人渠道发送通知。
+一个可独立部署的 AI 新闻早晚报服务。服务从 RSS/Atom 新闻源和公开 X 账号时间线收集候选内容，调用 OpenAI 兼容的大模型生成结构化日报，经过时间窗口、分类、链接和查重校验后归档，并向配置的机器人渠道发送通知。
 
-项目不依赖 Codex Agent、第三方 Python 包或独立数据库服务。SQLite 用于保存任务、调度状态和前两期日报副本。
+项目不依赖 Codex Agent、第三方 Python 包或独立数据库服务。SQLite 用于保存任务、调度状态、新闻池批次和前两期日报副本。
 
 ## 快速开始
 
@@ -38,24 +38,44 @@ python -X utf8 app.py
 
 ### 新闻源
 
-新闻源不再写死在业务流程里。可以在 `config.json` 的 `news_sources` 数组中添加任意 RSS 或 Atom 地址：
+新闻采集分为新闻池和 AI 筛选两层。`source_pool` 只负责维护候选来源和采集上限，日报模型收到池子里的候选后再完成去重、合并、排序和选题。可以在 `config.json` 中配置：
 
 ```json
-"news_sources": [
-  {
-    "id": "openai",
-    "name": "OpenAI News",
-    "url": "https://openai.com/news/rss.xml",
-    "enabled": true
-  },
-  {
-    "id": "my-source",
-    "name": "我的来源",
-    "url": "https://example.com/feed.xml",
-    "enabled": false
-  }
-]
+"source_pool": {
+  "enabled": true,
+  "max_candidates": 80,
+  "default_max_items": 12,
+  "sources": [
+    {
+      "id": "openai",
+      "name": "OpenAI News",
+      "url": "https://openai.com/news/rss.xml",
+      "enabled": true,
+      "tier": "official",
+      "max_items": 8
+    },
+    {
+      "id": "my-source",
+      "name": "我的来源",
+      "url": "https://example.com/feed.xml",
+      "enabled": false,
+      "tier": "analysis",
+      "max_items": 4
+    }
+  ]
+},
+"selection": {
+  "min_items": 1,
+  "max_items": 15,
+  "prefer_tiers": ["official", "release", "analysis", "priority_x", "curated_x"]
+}
 ```
+
+`tier` 可用 `official`、`release`、`analysis`、`curated_x` 或 `priority_x`。`max_items` 用来限制单个源占用的候选数量。`max_candidates` 限制整个新闻池进入 AI 筛选前的候选总量。`selection.max_items` 控制日报最多保留多少条。
+
+X 账号使用 `https://x.com/<账号>` 格式。服务通过公开时间线接口读取，不需要登录、Cookie 或密码。公开时间线可能触发限流，因此默认层使用 GitHub Actions 生成的 Follow Builders X精选 JSON 作为聚合补充，并保留 `@thsottiaux` 的单账号兜底。默认来源按 `official`、`release`、`analysis` 和 `curated_x` 分层，每个源有独立条数上限，避免高频 X 帖子挤掉官方更新。默认来源只在未显式设置 `news_sources` 时生效。
+
+GitHub 生成的聚合 JSON 只用于发现和补充线索，候选仍保留原始帖子链接。官方公告、正式 release 和项目原始 changelog 的优先级高于 X 或媒体二次报道。每次采集都会记录各源的成功、条数和失败原因，便于定位某个账号是否被限流。
 
 用户也可以通过接口新增新闻源：
 
@@ -66,7 +86,7 @@ curl.exe -X POST http://127.0.0.1:8080/api/sources `
   -d '{"id":"my-source","name":"我的来源","url":"https://example.com/feed.xml","enabled":true}'
 ```
 
-接口会校验 `id`、名称、URL 和重复项，并以原子方式更新 `config.json`。显式设置 `news_sources` 后只使用已启用的条目。清空或全部停用会阻止生成。未设置时使用旧版 RSS 列表或默认来源。
+接口会校验 `id`、名称、URL 和重复项，并以原子方式更新 `config.json`。配置了 `source_pool.sources` 后只使用已启用的条目。清空或全部停用会阻止生成。旧版 `news_sources` 仍兼容，未设置时使用默认新闻池。
 
 ### 定时任务
 
@@ -116,9 +136,10 @@ curl.exe -X POST http://127.0.0.1:8080/api/sources `
 │  ├─ admin.py            管理员账号、会话和配置校验
 │  ├─ config.py           配置读取和新闻源管理
 │  ├─ digest.py           日报领域规则、校验、归档、CLI
-│  ├─ service.py          采集 → 模型 → 校验 → 发布 → 调度
+│  ├─ service.py          新闻池采集 → AI 选题 → 校验 → 发布 → 调度
 │  ├─ web.py              HTTP API 和管理页面
-│  ├─ feeds.py            RSS/Atom 采集
+│  ├─ feeds.py            RSS/Atom/GitHub/X 采集与渠道状态
+│  ├─ sources.json        内置默认来源池
 │  ├─ llm.py              OpenAI 兼容接口
 │  ├─ notify.py           多渠道通知
 │  ├─ db.py               SQLite 持久化和归档同步
@@ -133,9 +154,15 @@ curl.exe -X POST http://127.0.0.1:8080/api/sources `
 
 根目录只保留启动入口、配置、文档、模板和业务数据。核心逻辑都在 `core/`，入口文件不包含业务实现。
 
+## 新闻池与 AI 编辑
+
+系统按两个边界工作。采集层读取 `source_pool.sources`，按来源类型、分层、优先级和单源上限抓取候选，原文时间在程序内统一为北京时间。每次采集都写入 SQLite 的 `source_pool_batches`，同时保存候选原文、渠道成功失败状态和上游警告。AI 编辑层只读取指定批次里的候选，返回候选编号，程序再绑定不可变的原文链接和发布时间。这样可以先只采集，查看池子和渠道健康度，再修改 `selection` 后从同一批内容重选，不必重复请求上游。
+
+管理面板的“新闻池”页配置总开关、候选总上限、单源默认上限和来源明细。“AI 选题”页配置日报条数、重点兴趣、排除偏好和来源分层优先级。公开 X 账号不需要 X 账号密码、Cookie 或登录态。直连 X 可能限流，Follow Builders 作为聚合补充。任何聚合源变旧、部分失败或限流都会显示在批次状态中，不会被伪装成完整采集。
+
 ## SQLite
 
-服务启动时会把前两期归档同步到 `ainews.db` 的 `digest_issues` 和 `digest_items` 表。也可以手动执行：
+服务启动时会把前两期归档同步到 `ainews.db` 的 `digest_issues` 和 `digest_items` 表。新闻池批次也保存在同一数据库中。也可以手动执行：
 
 ```powershell
 python -X utf8 news.py sync
@@ -147,6 +174,9 @@ SQLite 文件、配置文件、机器人密钥、`.env` 文件和发送状态目
 
 ```powershell
 python -X utf8 news.py brief
+python -X utf8 news.py collect
+python -X utf8 news.py pool
+python -X utf8 news.py select --batch 1
 python -X utf8 news.py publish drafts/YYYY-MM-DD.json
 python -X utf8 news.py rebuild
 python -X utf8 news.py sync
@@ -163,7 +193,10 @@ python -X utf8 news.py notify send --date YYYY-MM-DD
 - `GET /api/issues` SQLite 中前两期日报
 - `GET /api/sources` 当前新闻源
 - `POST /api/sources` 新增新闻源
-- `POST /api/generate` 生成草稿
+- `GET /api/pool` 当前期号和最近采集批次
+- `POST /api/pool/collect` 只采集新闻池，不调用模型
+- `POST /api/pool/select` 从指定批次生成草稿，不重新联网
+- `POST /api/generate` 重新采集并生成草稿
 - `POST /api/publish` 生成并发布
 
 ## 服务器部署

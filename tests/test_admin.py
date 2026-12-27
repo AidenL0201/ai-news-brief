@@ -131,3 +131,21 @@ class AdminTests(unittest.TestCase):
         schedule.update(morning_time="07:00")
         self.call(url, change)
         self.assertEqual(config.load_settings().schedule_time, "07:00")
+
+    def test_pool_and_selection_configuration(self):
+        self.sign_in()
+        url = "/api/admin/config"
+        state = self.call(url)
+        source = dict(id="pool-feed", name="池来源", url="https://example.org/feed", enabled=True,
+                      kind="rss", tier="official", priority=90, max_items=4)
+        value = dict(state["source_pool"], max_candidates=30, default_max_items=6, sources=[source])
+        state = self.call(url, dict(section="source_pool", value=value, revision=state["revision"]))
+        self.assertEqual(config.load_settings().source_pool_max_candidates, 30)
+        self.assertEqual(config.load_settings().news_sources[0]["id"], "pool-feed")
+        selection = dict(state["selection"], min_items=2, max_items=8,
+                         interests=["Codex 和 AI 编程"], avoid=["闲聊"],
+                         prefer_tiers=["official", "priority_x"])
+        state = self.call(url, dict(section="selection", value=selection, revision=state["revision"]))
+        settings = config.load_settings()
+        self.assertEqual(settings.selection_min_items, 2)
+        self.assertEqual(settings.selection_prefer_tiers, ("official", "priority_x"))

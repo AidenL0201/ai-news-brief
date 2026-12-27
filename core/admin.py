@@ -11,7 +11,7 @@ import time
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfoNotFoundError
 
-from . import config, feeds, notify
+from . import config, notify
 from .editions import Schedule
 
 ACCOUNT = "admin.secret"
@@ -87,18 +87,20 @@ def _revision(cfg):
 def view(root):
     cfg = config.read_config(root)
     settings = config.parse_settings(cfg)
-    sources = cfg.get("news_sources")
-    if sources is None:
-        sources = [dict(id=f"rss-{i}", name=urlsplit(url).hostname, url=url)
-                   for i, url in enumerate(settings.rss_urls or feeds.DEFAULT_RSS_URLS, 1)]
+    sources = config.all_sources(cfg)
     channels = notify.parse_channels(cfg)
     return dict(
         revision=_revision(cfg),
         model=dict(model=settings.model, base_url=settings.base_url, timeout=settings.timeout,
                    has_key=bool(settings.api_key), env_key=bool(os.getenv("AI_NEWS_API_KEY"))),
         news_sources=[dict(id=s.get("id") or f"rss-{i}", name=s.get("name") or s["url"],
-                           url=s["url"], enabled=config._as_bool(s.get("enabled"), True))
+                           url=s["url"], enabled=config._as_bool(s.get("enabled"), True),
+                           **{key: s[key] for key in ("kind", "tier", "priority", "max_items") if key in s})
                       for i, s in enumerate(sources, 1)],
+        source_pool=dict(enabled=settings.source_pool_enabled,
+                         max_candidates=settings.source_pool_max_candidates,
+                         default_max_items=settings.source_pool_default_max_items),
+        selection=settings.selection(),
         legacy=channels is None and (root / "feishu.local.json").exists(),
         notifications=[dict(id=c["id"], type=c["type"], enabled=c.get("enabled", False),
                             template=c.get("template", "focus"), has_secret=bool(c.get("secret")),
@@ -180,7 +182,32 @@ def _channels(cfg, rows):
 
 def add_source(root, data):
     with _lock:
-        return config.add_news_source(data, root)
+        try:
+            return config.add_news_source(data, root)
+        except ValueError as exc:
+            raise Invalid(str(exc)) from None
+
+
+def _save_sources(cfg, rows):
+    previous = {s["id"]: s for s in config.all_sources(cfg)}
+    sources = []
+    for name, row in _rows(rows):
+        url = field(row, "url")
+        check_url(url)
+        item = dict(previous.get(name, {}), id=name, name=field(row, "name"), url=url, enabled=row["enabled"])
+        try:
+            config.source_options(item, row)
+        except ValueError as exc:
+            raise Invalid(str(exc)) from None
+        sources.append(item)
+    cfg.setdefault("source_pool", {})["sources"] = sources
+
+
+def _integer(row, key, upper):
+    value = row.get(key)
+    if type(value) is not int or not 1 <= value <= upper:
+        raise Invalid(f"{key} 须为 1–{upper} 的整数")
+    return value
 
 
 def save(root, data):
@@ -203,12 +230,27 @@ def save(root, data):
                     raise Invalid("更换模型地址时请重新输入 API Key，以免将原密钥发往新地址")
             cfg.update(model=field(row, "model"), base_url=url, timeout=row["timeout"])
         elif section == "news_sources":
-            sources = []
-            for name, source in _rows(row):
-                url = field(source, "url")
-                check_url(url)
-                sources.append(dict(id=name, name=field(source, "name"), url=url, enabled=source["enabled"]))
-            cfg[section] = sources
+            _save_sources(cfg, row)
+        elif section == "source_pool":
+            if type(row.get("enabled")) is not bool:
+                raise Invalid("请检查新闻池开关")
+            pool = cfg.setdefault("source_pool", {})
+            pool.update(enabled=row["enabled"], max_candidates=_integer(row, "max_candidates", 500),
+                        default_max_items=_integer(row, "default_max_items", 50))
+            if "sources" in row:
+                _save_sources(cfg, row["sources"])
+        elif section == "selection":
+            low, high = _integer(row, "min_items", 15), _integer(row, "max_items", 15)
+            if low > high:
+                raise Invalid("目标下限不能大于日报上限")
+            selection = cfg.setdefault("selection", {})
+            selection.update(min_items=low, max_items=high)
+            for key in ("prefer_tiers", "interests", "avoid"):
+                if key in row:
+                    try:
+                        selection[key] = config.selection_list(row[key], key)
+                    except ValueError as exc:
+                        raise Invalid(str(exc)) from None
         elif section == "notifications":
             _channels(cfg, row)
         elif section == "schedule":

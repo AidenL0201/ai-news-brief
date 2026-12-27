@@ -1,0 +1,212 @@
+[
+  {
+    "id": "openai",
+    "name": "OpenAI News",
+    "url": "https://openai.com/news/rss.xml",
+    "kind": "rss",
+    "tier": "official",
+    "priority": 100,
+    "max_items": 8,
+    "enabled": true
+  },
+  {
+    "id": "deepmind",
+    "name": "Google DeepMind",
+    "url": "https://deepmind.google/blog/rss.xml",
+    "kind": "rss",
+    "tier": "official",
+    "priority": 100,
+    "max_items": 8,
+    "enabled": true
+  },
+  {
+    "id": "google-ai",
+    "name": "Google AI Blog",
+    "url": "https://blog.google/technology/ai/rss/",
+    "kind": "rss",
+    "tier": "official",
+    "priority": 90,
+    "max_items": 6,
+    "enabled": true
+  },
+  {
+    "id": "huggingface",
+    "name": "Hugging Face Blog",
+    "url": "https://huggingface.co/blog/feed.xml",
+    "kind": "rss",
+    "tier": "official",
+    "priority": 95,
+    "max_items": 8,
+    "enabled": true
+  },
+  {
+    "id": "github-ai-ml",
+    "name": "GitHub AI & ML",
+    "url": "https://github.blog/ai-and-ml/feed/",
+    "kind": "rss",
+    "tier": "official",
+    "priority": 90,
+    "max_items": 6,
+    "enabled": true
+  },
+  {
+    "id": "github-changelog",
+    "name": "GitHub Changelog",
+    "url": "https://github.blog/changelog/feed/",
+    "kind": "rss",
+    "tier": "official",
+    "priority": 85,
+    "max_items": 6,
+    "enabled": true
+  },
+  {
+    "id": "microsoft-ai",
+    "name": "Microsoft AI",
+    "url": "https://news.microsoft.com/source/topics/ai/feed/",
+    "kind": "rss",
+    "tier": "official",
+    "priority": 80,
+    "max_items": 5,
+    "enabled": true
+  },
+  {
+    "id": "nvidia-genai",
+    "name": "NVIDIA Generative AI",
+    "url": "https://developer.nvidia.com/blog/category/generative-ai/feed/",
+    "kind": "rss",
+    "tier": "official",
+    "priority": 80,
+    "max_items": 5,
+    "enabled": true
+  },
+  {
+    "id": "github-deepseek-harness",
+    "name": "DeepSeek Harness Releases",
+    "url": "https://api.github.com/repos/deepseek-ai/deepseek-harness/releases",
+    "kind": "github",
+    "tier": "release",
+    "priority": 95,
+    "max_items": 5,
+    "enabled": true
+  },
+  {
+    "id": "github-codex",
+    "name": "Codex Releases",
+    "url": "https://api.github.com/repos/openai/codex/releases",
+    "kind": "github",
+    "tier": "release",
+    "priority": 95,
+    "max_items": 5,
+    "enabled": true
+  },
+  {
+    "id": "github-openai-python",
+    "name": "OpenAI Python SDK Releases",
+    "url": "https://api.github.com/repos/openai/openai-python/releases",
+    "kind": "github",
+    "tier": "release",
+    "priority": 90,
+    "max_items": 5,
+    "enabled": true
+  },
+  {
+    "id": "github-openai-agents",
+    "name": "OpenAI Agents SDK Releases",
+    "url": "https://api.github.com/repos/openai/openai-agents-python/releases",
+    "kind": "github",
+    "tier": "release",
+    "priority": 90,
+    "max_items": 5,
+    "enabled": true
+  },
+  {
+    "id": "github-claude-code",
+    "name": "Claude Code Releases",
+    "url": "https://api.github.com/repos/anthropics/claude-code/releases",
+    "kind": "github",
+    "tier": "release",
+    "priority": 90,
+    "max_items": 5,
+    "enabled": true
+  },
+  {
+    "id": "github-vllm",
+    "name": "vLLM Releases",
+    "url": "https://api.github.com/repos/vllm-project/vllm/releases",
+    "kind": "github",
+    "tier": "release",
+    "priority": 80,
+    "max_items": 4,
+    "enabled": true
+  },
+  {
+    "id": "github-transformers",
+    "name": "Transformers Releases",
+    "url": "https://api.github.com/repos/huggingface/transformers/releases",
+    "kind": "github",
+    "tier": "release",
+    "priority": 80,
+    "max_items": 4,
+    "enabled": true
+  },
+  {
+    "id": "github-llama-cpp",
+    "name": "llama.cpp Releases",
+    "url": "https://api.github.com/repos/ggml-org/llama.cpp/releases",
+    "kind": "github",
+    "tier": "release",
+    "priority": 80,
+    "max_items": 4,
+    "enabled": true
+  },
+  {
+    "id": "github-ollama",
+    "name": "Ollama Releases",
+    "url": "https://api.github.com/repos/ollama/ollama/releases",
+    "kind": "github",
+    "tier": "release",
+    "priority": 75,
+    "max_items": 4,
+    "enabled": true
+  },
+  {
+    "id": "the-decoder",
+    "name": "The Decoder",
+    "url": "https://the-decoder.com/feed/",
+    "kind": "rss",
+    "tier": "analysis",
+    "priority": 55,
+    "max_items": 4,
+    "enabled": true
+  },
+  {
+    "id": "techcrunch-ai",
+    "name": "TechCrunch AI",
+    "url": "https://techcrunch.com/category/artificial-intelligence/feed/",
+    "kind": "rss",
+    "tier": "analysis",
+    "priority": 50,
+    "max_items": 4,
+    "enabled": true
+  },
+  {
+    "id": "follow-builders-x",
+    "name": "Follow Builders X精选",
+    "url": "https://raw.githubusercontent.com/zarazhangrui/follow-builders/main/feed-x.json",
+    "kind": "json_x",
+    "tier": "curated_x",
+    "priority": 70,
+    "max_items": 18,
+    "enabled": true
+  },
+  {
+    "id": "x-thsottiaux",
+    "name": "Tibo · @thsottiaux",
+    "url": "https://x.com/thsottiaux",
+    "kind": "x",
+    "tier": "priority_x",
+    "priority": 100,
+    "max_items": 6,
+    "enabled": true
+  }
+]

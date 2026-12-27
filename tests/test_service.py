@@ -137,6 +137,42 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(result["published"]["already_published"])
         self.assertEqual(db.recent_jobs()[0]["status"], "skipped")
 
+    def test_collection_is_persisted_and_selection_reuses_it(self):
+        root = self.path.parent
+        self.enterContext(patch.object(service, "ROOT", root))
+        settings = config.Settings("key", schedule_enabled=False)
+        slot = Schedule(settings).slot(date(2026, 1, 2), "morning")
+        candidate = {"title": "池内原文", "url": "https://example.org/pool",
+                     "published_at": slot.end.isoformat(), "summary": "事实",
+                     "source_id": "test", "source_name": "测试源", "source_tier": "official",
+                     "source_priority": 100}
+        status = {"id": "test", "name": "测试源", "url": "https://example.org/feed",
+                  "kind": "rss", "ok": True, "count": 1}
+        with patch.object(service.feeds, "collect_pool", return_value={"entries": [candidate], "statuses": [status]}) as collect:
+            batch = service.collect(slot=slot, settings=settings, now=slot.end)
+        self.assertEqual(batch["entry_count"], 1)
+        answer = {"items": [{"candidate_id": 1, "title": "池内原文标题",
+                              "category": digest.TOPICS[0], "summary": "事实",
+                              "impact": "开发者会受到影响"}]}
+        with patch.object(service.llm, "chat_json", return_value=answer) as chat:
+            result = service.select_batch(batch["id"], settings=settings, now=slot.end)
+        collect.assert_called_once()
+        chat.assert_called_once()
+        self.assertEqual(result["batch_id"], batch["id"])
+        self.assertEqual(result["issue"]["items"][0]["url"], candidate["url"])
+
+    def test_all_collection_failures_block_editor(self):
+        root = self.path.parent
+        self.enterContext(patch.object(service, "ROOT", root))
+        settings = config.Settings("key", schedule_enabled=False)
+        slot = Schedule(settings).slot(date(2026, 1, 2), "morning")
+        status = {"id": "test", "name": "测试源", "url": "https://example.org/feed",
+                  "kind": "rss", "ok": False, "count": 0, "error": "rate_limited"}
+        with patch.object(service.feeds, "collect_pool", return_value={"entries": [], "statuses": [status]}):
+            batch = service.collect(slot=slot, settings=settings, now=slot.end)
+        with self.assertRaisesRegex(service.PoolError, "所有渠道采集失败"):
+            service.select_batch(batch["id"], settings=settings, now=slot.end)
+
 
 if __name__ == "__main__":
     unittest.main()

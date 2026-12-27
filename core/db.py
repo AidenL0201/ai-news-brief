@@ -79,7 +79,64 @@ def init() -> None:
           finished_at TEXT,
           error TEXT
         );
+        CREATE TABLE IF NOT EXISTS source_pool_batches (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          issue_key TEXT NOT NULL,
+          after_time TEXT NOT NULL,
+          through_time TEXT NOT NULL,
+          collected_at TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'collected',
+          entry_count INTEGER NOT NULL DEFAULT 0,
+          source_count INTEGER NOT NULL DEFAULT 0,
+          entries TEXT NOT NULL,
+          statuses TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_pool_batches_issue ON source_pool_batches(issue_key, id DESC);
+        CREATE TABLE IF NOT EXISTS job_pools (
+          job_id INTEGER PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+          batch_id INTEGER NOT NULL REFERENCES source_pool_batches(id)
+        );
         """)
+
+
+def save_source_pool(slot, entries: list[dict], statuses: list[dict]) -> int:
+    """Append an immutable snapshot. The entries and source health become visible together."""
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    failures = sum(not s["ok"] for s in statuses)
+    status = "collected"
+    if failures or any(s.get("warning") or s.get("upstream_errors") for s in statuses):
+        status = "failed" if failures == len(statuses) else "partial"
+    with _LOCK, connect() as db:
+        cur = db.execute("""
+            INSERT INTO source_pool_batches(issue_key,after_time,through_time,collected_at,status,
+                                            entry_count,source_count,entries,statuses)
+            VALUES(?,?,?,?,?,?,?,?,?)""",
+            (slot.key, slot.start.isoformat(), slot.end.isoformat(), stamp, status, len(entries),
+             len(statuses), json.dumps(entries, ensure_ascii=False), json.dumps(statuses, ensure_ascii=False)))
+        return int(cur.lastrowid)
+
+
+def source_pool(batch_id: int) -> dict:
+    with connect() as db:
+        row = db.execute("SELECT * FROM source_pool_batches WHERE id=?", (batch_id,)).fetchone()
+    if not row:
+        raise ValueError("未找到指定采集批次")
+    result = dict(row)
+    for key in ("entries", "statuses"):
+        result[key] = json.loads(result[key])
+    return result
+
+
+def recent_source_pools(limit: int = 30) -> list[dict]:
+    with connect() as db:
+        return [dict(row) for row in db.execute("""
+            SELECT id,issue_key,after_time,through_time,collected_at,status,entry_count,source_count
+            FROM source_pool_batches ORDER BY id DESC LIMIT ?""", (limit,))]
+
+
+def link_pool(job_id: int, batch_id: int):
+    with _LOCK, connect() as db:
+        db.execute("INSERT INTO job_pools(job_id,batch_id) VALUES(?,?)", (job_id, batch_id))
 
 
 def create_job(issue_date: str) -> int:
@@ -107,7 +164,7 @@ def finish_job(job_id: int, status: str, count: int = 0, error: str = "") -> Non
 def recent_jobs(limit: int = 20) -> list[dict]:
     with connect() as db:
         return [dict(row) for row in db.execute(
-            "SELECT id,issue_date,status,created_at,finished_at,error,item_count FROM jobs ORDER BY id DESC LIMIT ?", (limit,)
+            "SELECT id,issue_date,status,created_at,finished_at,error,item_count,batch_id FROM jobs LEFT JOIN job_pools ON job_id=id ORDER BY id DESC LIMIT ?", (limit,)
         )]
 
 

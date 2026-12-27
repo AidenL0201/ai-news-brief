@@ -1,67 +1,359 @@
-"""Fetch a bounded set of RSS entries for the editorial model."""
+"""Fetch bounded, tiered RSS, Atom, JSON and public X entries."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
-from urllib.error import URLError
+import gzip
+import json
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from time import sleep
+from urllib.parse import quote, urlsplit
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 import re
 import xml.etree.ElementTree as ET
 
 from .editions import CN
 
-DEFAULT_RSS_URLS = (
-    "https://openai.com/news/rss.xml",
-    "https://www.anthropic.com/news/rss.xml",
-    "https://deepmind.google/discover/blog/rss.xml",
-    "https://huggingface.co/blog/feed.xml",
-    "https://www.technologyreview.com/feed/",
-)
+
+from .config import DEFAULT_NEWS_SOURCES
+from .digest import url_key
+
+FOLLOW_BUILDERS_X_FEED = next(s["url"] for s in DEFAULT_NEWS_SOURCES if s["id"] == "follow-builders-x")
+DEFAULT_RSS_URLS = tuple(source["url"] for source in DEFAULT_NEWS_SOURCES)
+_X_HOSTS = {"x.com", "www.x.com", "twitter.com", "www.twitter.com"}
+_NEXT_DATA_RE = re.compile(r'<script[^>]+id=["\']__NEXT_DATA__["\'][^>]*>(.*?)</script>', re.S)
+
+class FeedError(ValueError):
+    """Fixed diagnostic codes safe to show in the dashboard."""
 
 
 def _date(value: str | None) -> datetime | None:
     if not value:
         return None
     try:
-        return parsedate_to_datetime(value).astimezone(timezone.utc)
+        parsed = parsedate_to_datetime(value)
     except (TypeError, ValueError, OverflowError):
         try:
-            return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
         except ValueError:
             return None
+    return parsed.astimezone(timezone.utc) if parsed.tzinfo else None
 
 
 def _text(node: ET.Element | None) -> str:
     if node is None:
         return ""
-    return re.sub(r"\\s+", " ", unescape("".join(node.itertext()))).strip()
+    return re.sub(r"\s+", " ", unescape("".join(node.itertext()))).strip()
 
 
-def fetch_entries(urls, since: datetime, until: datetime, limit: int = 80) -> list[dict]:
-    rows = []
-    for url in urls:
+def _source_spec(source) -> dict:
+    if isinstance(source, dict):
+        spec = dict(source)
+    else:
+        spec = {"url": str(source)}
+    spec["url"] = str(spec.get("url") or "").strip()
+    spec["id"] = str(spec.get("id") or urlsplit(spec["url"]).hostname or "rss")
+    spec["name"] = str(spec.get("name") or spec["id"])
+    spec["kind"] = str(spec.get("kind") or "").strip().lower()
+    spec["tier"] = str(spec.get("tier") or "custom").strip()
+    try:
+        spec["priority"] = int(spec.get("priority", 50))
+    except (TypeError, ValueError):
+        spec["priority"] = 50
+    try:
+        spec["max_items"] = max(1, int(spec.get("max_items", 12)))
+    except (TypeError, ValueError):
+        spec["max_items"] = 12
+    return spec
+
+
+def _is_x_profile(url: str) -> bool:
+    parsed = urlsplit(url)
+    return parsed.scheme in {"http", "https"} and parsed.hostname in _X_HOSTS and bool(parsed.path.strip("/"))
+
+
+def _kind(spec: dict) -> str:
+    kind = spec.get("kind") or ""
+    if kind:
+        return kind
+    url = spec["url"]
+    if _is_x_profile(url):
+        return "x"
+    if url == FOLLOW_BUILDERS_X_FEED or url.endswith("feed-x.json"):
+        return "json_x"
+    if url.startswith("https://api.github.com/repos/") and url.endswith("/releases"):
+        return "github"
+    if url.endswith((".json", "/json")):
+        return "json"
+    if "/releases.atom" in url or url.endswith(".atom"):
+        return "release"
+    return "rss"
+
+
+def _request_bytes(url: str, *, attempts: int = 1) -> bytes:
+    req = Request(url, headers={"User-Agent": "ainews/1.1", "Accept": "application/json, application/xml, text/xml, */*"})
+    last_error = None
+    for attempt in range(attempts):
         try:
-            req = Request(url, headers={"User-Agent": "ainews/1.0"})
             with urlopen(req, timeout=20) as response:
-                root = ET.fromstring(response.read())
-        except (OSError, ET.ParseError, URLError):
+                body = response.read()
+                if body[:2] == b"\x1f\x8b":
+                    body = gzip.decompress(body)
+                return body
+        except HTTPError as exc:
+            last_error = exc
+            if exc.code not in {429, 500, 502, 503, 504} or attempt >= attempts - 1:
+                raise
+            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            try:
+                delay = min(4, max(1, int(retry_after)))
+            except (TypeError, ValueError):
+                delay = min(4, 2 ** attempt)
+            sleep(delay)
+        except (URLError, OSError) as exc:
+            last_error = exc
+            if attempt >= attempts - 1:
+                raise
+            sleep(min(4, 2 ** attempt))
+    if last_error:
+        raise last_error
+    return b""
+
+
+def _fetch_xml_entries(url: str, since: datetime, until: datetime) -> list[dict]:
+    root = ET.fromstring(_request_bytes(url))
+    if root.tag.rsplit("}", 1)[-1].lower() not in ("rss", "feed", "rdf"):
+        raise FeedError("invalid_xml")
+    rows = []
+    for item in root.iter():
+        if item.tag.rsplit("}", 1)[-1] not in ("item", "entry"):
             continue
-        for item in root.iter():
-            if item.tag.rsplit("}", 1)[-1] not in ("item", "entry"):
+        title = _text(next((n for n in item if n.tag.rsplit("}", 1)[-1] == "title"), None))
+        link_node = next((n for n in item if n.tag.rsplit("}", 1)[-1] == "link" and (not n.get("rel") or n.get("rel") == "alternate")), None)
+        link = (link_node.attrib.get("href") if link_node is not None else None) or _text(link_node)
+        fields = {n.tag.rsplit("}", 1)[-1]: _text(n) for n in item}
+        stamp = _date(fields.get("published") or fields.get("pubDate") or fields.get("date"))
+        summary = _text(next((n for n in item if n.tag.rsplit("}", 1)[-1] in ("description", "summary", "content")), None))
+        if not stamp and fields.get("updated"):
+            # A modification alone does not establish a first publication date.
+            continue
+        if title and link and stamp and since < stamp <= until:
+            rows.append({"title": title, "url": link,
+                         "published_at": stamp.astimezone(CN).isoformat(timespec="seconds"),
+                         "summary": summary[:800], "feed": url})
+    return rows
+
+
+def _tweet_from_entry(entry: dict) -> dict | None:
+    content = entry.get("content") if isinstance(entry, dict) else None
+    tweet = content.get("tweet") if isinstance(content, dict) else None
+    if not isinstance(tweet, dict):
+        return None
+    text = str(tweet.get("full_text") or tweet.get("text") or "").strip()
+    tweet_id = str(tweet.get("id_str") or tweet.get("id") or "").strip()
+    created = str(tweet.get("created_at") or tweet.get("createdAt") or "").strip()
+    user = tweet.get("user") if isinstance(tweet.get("user"), dict) else {}
+    handle = str(user.get("screen_name") or user.get("handle") or "").strip()
+    if not text or not tweet_id or not created or not handle:
+        return None
+    return {"text": text, "id": tweet_id, "created": created, "handle": handle}
+
+
+def _rows_from_tweets(tweets, since: datetime, until: datetime, feed: str, default_handle: str = "") -> list[dict]:
+    rows = []
+    for tweet in tweets:
+        if not isinstance(tweet, dict):
+            continue
+        text = str(tweet.get("text") or tweet.get("full_text") or "").strip()
+        tweet_id = str(tweet.get("id") or tweet.get("id_str") or "").strip()
+        created = str(tweet.get("createdAt") or tweet.get("created_at") or tweet.get("created") or "").strip()
+        handle = str(tweet.get("handle") or default_handle).strip().lstrip("@")
+        stamp = _date(created)
+        if (not text or not tweet_id.isdigit() or not re.fullmatch(r"[A-Za-z0-9_]{1,15}", handle)
+                or not stamp or not (since < stamp <= until)):
+            continue
+        rows.append({"title": text.splitlines()[0].strip()[:240],
+                     "url": f"https://x.com/{handle}/status/{tweet_id}", "handle": handle,
+                     "published_at": stamp.astimezone(CN).isoformat(timespec="seconds"),
+                     "summary": text[:800], "feed": feed})
+    return rows
+
+
+def _fetch_x_entries(url: str, since: datetime, until: datetime) -> list[dict]:
+    handle = urlsplit(url).path.strip("/").split("/", 1)[0]
+    if not _is_x_profile(url) or not re.fullmatch(r"[a-zA-Z0-9_]{1,15}", handle):
+        raise FeedError("invalid_profile")
+    endpoint = f"https://syndication.twitter.com/srv/timeline-profile/screen-name/{quote(handle)}?dnt=true&lang=en"
+    html = _request_bytes(endpoint, attempts=3).decode("utf-8", errors="replace")
+    match = _NEXT_DATA_RE.search(html)
+    if not match:
+        raise FeedError("timeline_unavailable")
+    payload = json.loads(unescape(match.group(1)))
+    entries = payload.get("props", {}).get("pageProps", {}).get("timeline", {}).get("entries")
+    if not isinstance(entries, list):
+        raise FeedError("timeline_unavailable")
+    tweets = []
+    for entry in entries:
+        tweet = _tweet_from_entry(entry)
+        if tweet:
+            tweets.append({"text": tweet["text"], "id": tweet["id"], "created": tweet["created"], "handle": tweet["handle"]})
+    if entries and not tweets:
+        raise FeedError("timeline_unavailable")
+    return _rows_from_tweets(tweets, since, until, url, handle)
+
+
+def _fetch_json_x_entries(url: str, since: datetime, until: datetime) -> tuple[list[dict], dict]:
+    payload = json.loads(_request_bytes(url).decode("utf-8"))
+    rows = []
+    if not isinstance(payload, dict) or not isinstance(payload.get("x"), list):
+        raise FeedError("invalid_x_feed")
+    for profile in payload["x"]:
+        if not isinstance(profile, dict):
+            continue
+        handle = str(profile.get("handle") or "").strip().lstrip("@")
+        rows.extend(_rows_from_tweets(profile.get("tweets", []), since, until, url, handle))
+    generated = _date(str(payload.get("generatedAt") or "")) if isinstance(payload, dict) else None
+    meta = {}
+    if generated:
+        meta["generated_at"] = generated.astimezone(CN).isoformat(timespec="seconds")
+        if generated < until.astimezone(timezone.utc):
+            meta["warning"] = "feed_older_than_window_end"
+    if isinstance(payload, dict) and payload.get("errors"):
+        meta["upstream_errors"] = len(payload["errors"]) if isinstance(payload["errors"], list) else 1
+    return rows, meta
+
+
+def _annotate(rows: list[dict], spec: dict) -> list[dict]:
+    return [dict(row, source_id=spec["id"], source_name=spec["name"], source_kind=_kind(spec),
+                 source_tier=spec["tier"], source_priority=spec["priority"]) for row in rows]
+
+
+def _safe_error(exc: Exception) -> str:
+    if isinstance(exc, FeedError):
+        return str(exc)
+    if isinstance(exc, HTTPError):
+        if exc.code == 429:
+            return "rate_limited"
+        return f"http_{exc.code}"
+    if isinstance(exc, ET.ParseError):
+        return "invalid_xml"
+    if isinstance(exc, json.JSONDecodeError):
+        return "invalid_json"
+    return type(exc).__name__
+
+
+def _github(url, since, until):
+    releases = json.loads(_request_bytes(url))
+    if not isinstance(releases, list):
+        raise FeedError("invalid_releases")
+    rows = []
+    for release in releases:
+        stamp = _date(release.get("published_at"))
+        if release.get("draft") or not stamp or not since < stamp <= until:
+            continue
+        rows.append(dict(title=release.get("name") or release["tag_name"], url=release["html_url"],
+                         published_at=stamp.astimezone(CN).isoformat(timespec="seconds"),
+                         summary=(release.get("body") or "")[:800], prerelease=bool(release.get("prerelease"))))
+    return rows
+
+
+def _ordered(rows, watched):
+    """Give each author a first pass before filling spare slots with more posts."""
+    seen = {}
+    def rank(row):
+        handle = row.get("handle", "").lower()
+        count = seen.get(handle, 0)
+        seen[handle] = count + 1
+        return count, handle not in watched
+
+    rows.sort(key=lambda r: (r["published_at"], r["url"]), reverse=True)
+    if any("handle" in row for row in rows):
+        rows.sort(key=rank)
+    return rows
+
+
+def _fetch_source(spec, since, until, watched):
+    url, kind = spec["url"], _kind(spec)
+    meta = {}
+    if urlsplit(url).scheme not in {"https", "http"}:
+        raise FeedError("invalid_url")
+    if kind == "x":
+        rows = _fetch_x_entries(url, since, until)
+    elif kind == "json_x":
+        rows, meta = _fetch_json_x_entries(url, since, until)
+    elif kind == "github":
+        rows = _github(url, since, until)
+    elif kind in {"rss", "release"}:
+        rows = _fetch_xml_entries(url, since, until)
+    else:
+        raise FeedError("unsupported_kind")
+    valid = {}
+    for row in rows:
+        try:
+            key = url_key(row["url"])
+        except (ValueError, TypeError):
+            meta["invalid_links"] = meta.get("invalid_links", 0) + 1
+            continue
+        row.pop("feed", None)
+        valid.setdefault(key, row)
+    if rows and not valid:
+        raise FeedError("invalid_links")
+    ordered = _ordered(list(valid.values()), watched)
+    meta["matched"] = len(ordered)
+    return _annotate(ordered, spec), meta
+
+
+def fetch_entries(sources, since: datetime, until: datetime, limit: int = 80, *, statuses=None) -> list[dict]:
+    """Collect independently. Callers may supply a per-run list for diagnostics."""
+    specs = [_source_spec(s) for s in sources if not isinstance(s, dict) or s.get("enabled", True)]
+    specs.sort(key=lambda spec: -spec["priority"])
+    watched = {urlsplit(s["url"]).path.strip("/").lower(): s for s in specs if _kind(s) == "x"}
+    groups = []
+    reports = []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = [pool.submit(_fetch_source, s, since, until, watched) for s in specs]
+        for spec, future in zip(specs, futures):
+            report = dict(id=spec["id"], name=spec["name"], kind=_kind(spec), count=0)
+            try:
+                found, meta = future.result()
+                report.update(ok=True, **meta)
+                groups.append((spec, report, iter(found)))
+            except (OSError, ET.ParseError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
+                report.update(ok=False, error=_safe_error(exc))
+            reports.append(report)
+
+    # Round-robin by source, with priority deciding the order within each pass.
+    entries = []
+    seen = set()
+    while len(entries) < limit:
+        before = len(entries)
+        for spec, report, rows in groups:
+            if report["count"] >= spec["max_items"]:
                 continue
-            title = _text(next((n for n in item if n.tag.rsplit("}", 1)[-1] == "title"), None))
-            link_node = next((n for n in item if n.tag.rsplit("}", 1)[-1] == "link"), None)
-            link = (link_node.attrib.get("href") if link_node is not None else None) or _text(link_node)
-            published = next((n for n in item if n.tag.rsplit("}", 1)[-1] in ("published", "updated", "pubDate")), None)
-            stamp = _date(_text(published))
-            summary = _text(next((n for n in item if n.tag.rsplit("}", 1)[-1] in ("description", "summary", "content")), None))
-            if title and link and stamp and since < stamp <= until:
-                # The editorial window is expressed in Asia/Shanghai. Keeping the
-                # candidate timestamp in that same zone prevents the model from
-                # comparing a UTC clock value with a +08:00 window incorrectly.
-                rows.append({"title": title, "url": link,
-                             "published_at": stamp.astimezone(CN).isoformat(timespec="seconds"),
-                             "summary": summary[:800], "feed": url})
-    rows.sort(key=lambda x: x["published_at"], reverse=True)
-    return rows[:limit]
+            for row in rows:
+                key = url_key(row["url"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                account = watched.get(row.get("handle", "").lower())
+                if account:
+                    row["source_tier"] = account["tier"]
+                    row["source_priority"] = account["priority"]
+                entries.append(row)
+                report["count"] += 1
+                break
+            if len(entries) == limit:
+                break
+        if before == len(entries):
+            break
+    if statuses is not None:
+        statuses.extend(reports)
+    return entries
+
+
+def collect_pool(sources, since: datetime, until: datetime, limit: int = 80) -> dict:
+    statuses = []
+    entries = fetch_entries(sources, since, until, limit=limit, statuses=statuses)
+    return {"entries": entries, "statuses": statuses}

@@ -8,9 +8,9 @@ from http.cookies import SimpleCookie, CookieError
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
-from . import admin, config, db, feeds, llm, notify
+from . import admin, config, db, llm, notify
 from . import digest as news
 from . import service
 
@@ -71,11 +71,22 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/sources":
             return {"sources": config.source_configs(ROOT)}
         settings = llm.load_settings()
-        count = len(settings.news_sources) if settings.sources_explicit else len(settings.rss_urls or feeds.DEFAULT_RSS_URLS)
+        if path == "/api/pool":
+            batches = db.recent_source_pools()
+            selected = parse_qs(urlparse(self.path).query).get("id", [None])[0]
+            key = news.Schedule(settings).latest(datetime.now(news.CN)).key
+            if selected is None:
+                selected = next((b["id"] for b in batches if b["issue_key"] == key), None)
+            return {"batches": batches, "batch": db.source_pool(int(selected)) if selected is not None else None}
+        count = len(settings.active_sources())
         schedule = admin.view(ROOT)["schedule"]
         return dict(ready=bool(settings.api_key), model=settings.model if settings.api_key else "",
                     issue_date=news.Schedule(settings).latest(datetime.now(news.CN)).key,
-                    news_sources=count, schedule=dict(schedule, time=settings.schedule_time),
+                    news_sources=count, source_pool=dict(enabled=settings.source_pool_enabled,
+                                                         max_candidates=settings.source_pool_max_candidates,
+                                                         default_max_items=settings.source_pool_default_max_items),
+                    selection=settings.selection(),
+                    schedule=dict(schedule, time=settings.schedule_time),
                     notifications=notify.check(ROOT))
 
     def do_GET(self):
@@ -86,12 +97,14 @@ class Handler(BaseHTTPRequestHandler):
             candidate = (ROOT / path.lstrip("/")).resolve()
             if ROOT / "daily" in candidate.parents and candidate.is_file() and candidate.suffix == ".md":
                 return self._send(candidate.read_bytes(), "text/markdown")
-        if path in ("/api/status", "/api/jobs", "/api/issues", "/api/sources"):
+        if path in ("/api/status", "/api/jobs", "/api/issues", "/api/sources", "/api/pool"):
             try:
                 if not (admin.authenticated(ROOT, self._token()) or self._bearer()):
                     return self._json({"error": "未授权"}, 401)
                 return self._json(self._service_info(path))
-            except (OSError, ValueError, KeyError, TypeError):
+            except (OSError, ValueError, KeyError, TypeError, OverflowError):
+                if path == "/api/pool":
+                    return self._json({"error": "无法读取采集批次"}, 400)
                 return self._json({"error": "无法加载服务状态"}, 500)
         if path in ("/dashboard", "/admin", "/admin/", "/admin/login", "/api/admin/config"):
             try:
@@ -112,7 +125,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
-        service_api = path in ("/api/generate", "/api/publish", "/api/sources")
+        service_api = path in ("/api/generate", "/api/publish", "/api/sources", "/api/pool/collect", "/api/pool/select")
         if not service_api and path not in ("/api/admin/login", "/api/admin/logout", "/api/admin/config"):
             return self._json({"error": "未找到"}, 404)
         # Custom header requires a preflight for cross-origin JS. No CORS is allowed.
@@ -125,9 +138,23 @@ class Handler(BaseHTTPRequestHandler):
             token = self._token()
             if not bearer and path != "/api/admin/login" and not admin.authenticated(ROOT, token):
                 return self._json({"error": "请重新登录"}, 401)
-            if path in ("/api/generate", "/api/publish"):
+            if path in ("/api/generate", "/api/publish", "/api/pool/collect", "/api/pool/select"):
                 try:
-                    result = service.generate(path == "/api/publish")
+                    if path == "/api/pool/collect":
+                        result = service.collect()
+                    elif path == "/api/pool/select":
+                        length = int(self.headers.get("Content-Length", "0"))
+                        if not 0 < length <= 2048:
+                            raise service.PoolError("请指定采集批次")
+                        body = json.loads(self.rfile.read(length).decode())
+                        batch_id = body.get("batch_id") if isinstance(body, dict) else None
+                        if type(batch_id) is not int or not 0 < batch_id < 2**63:
+                            raise service.PoolError("请选择有效的采集批次")
+                        result = service.select_batch(batch_id)
+                    else:
+                        result = service.generate(path == "/api/publish")
+                except service.PoolError as exc:
+                    return self._json({"error": str(exc)}, 400)
                 except Exception:
                     return self._json({"error": "任务失败，请在服务端检查任务记录"}, 400)
                 return self._json(result)

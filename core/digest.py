@@ -308,6 +308,11 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     info = commands.add_parser("brief", help="获取最近一期截稿窗口、分类和历史去重记录")
     info.add_argument("--date", type=date.fromisoformat, help="指定期号 YYYY-MM-DD")
+    commands.add_parser("collect", help="只采集当期新闻池，不调用模型")
+    pool = commands.add_parser("pool", help="查看当期新闻池及最近批次")
+    pool.add_argument("--batch", type=int)
+    select = commands.add_parser("select", help="从指定新闻池生成草稿，不重新采集或发布")
+    select.add_argument("--batch", type=int, required=True)
     submit = commands.add_parser("publish", help="校验并发布一份 JSON 草稿")
     submit.add_argument("draft", type=Path)
     commands.add_parser("rebuild", help="从原稿恢复 Markdown 日报和阅读页")
@@ -334,6 +339,19 @@ def main():
         name = args.edition or latest.edition
         slot = plan.slot(args.date, name) if args.date else plan.latest(now, edition=name)
         output = brief(slot.day, load_issues(), slot)
+    elif args.action in {"collect", "pool", "select"}:
+        from . import service
+        db.init()
+        if args.action == "collect":
+            output = service.collect(now=now)
+        elif args.action == "select":
+            output = service.select_batch(args.batch, now=now)
+        else:
+            batches = db.recent_source_pools()
+            key = Schedule(config.load_settings()).latest(now).key
+            batch_id = args.batch if args.batch is not None else next(
+                (b["id"] for b in batches if b["issue_key"] == key), None)
+            output = {"batch": db.source_pool(batch_id) if batch_id is not None else None, "batches": batches}
     elif args.action == "publish":
         output = publish(args.draft, now)
     elif args.action == "feishu":

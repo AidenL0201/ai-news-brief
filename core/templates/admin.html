@@ -9,7 +9,7 @@ header,footer,.line,nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 header{background:#123337;color:white;padding:16px max(5%,(100% - 1040px)/2)}
 header b{font-size:18px;margin-right:auto}
 a{color:inherit;text-decoration:none}
-button,input,select{font:inherit;border:1px solid #cddad9;border-radius:8px;padding:9px 13px;color:inherit;background:white}
+button,input,select,textarea{font:inherit;border:1px solid #cddad9;border-radius:8px;padding:9px 13px;color:inherit;background:white}
 button{cursor:pointer;font-weight:600;white-space:nowrap}
 button:hover,a:hover{opacity:.78}
 button:disabled{opacity:.5;cursor:wait}
@@ -25,7 +25,7 @@ p,small{color:#617675;font-size:14px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:18px}
 article{border-top:1px solid #e0e8e7;margin-top:20px;padding:18px 0 4px}
 label{display:block;font-size:14px;font-weight:500;overflow-wrap:anywhere}
-input:not([type=checkbox]),select{display:block;width:100%;margin-top:5px;outline-color:#098265;font-size:15px}
+input:not([type=checkbox]),select,textarea{display:block;width:100%;margin-top:5px;outline-color:#098265;font-size:15px}
 input:read-only:not([type=checkbox]){background:#f4f7f7}
 input[type=checkbox]{accent-color:#08765e;width:17px;height:17px;vertical-align:middle;margin:0 7px 2px 0}
 .wide{grid-column:1/-1}
@@ -35,6 +35,18 @@ footer{position:sticky;bottom:0;background:#f4f7f7;padding:16px 0 20px}
 output{flex:1;font-size:14px;color:#08765e;overflow-wrap:anywhere}
 .error{color:#af392c}
 #save{background:#08765e;color:white;border:0;padding:11px 24px}
+textarea{resize:vertical;min-height:88px}
+#source_pool article{padding:10px 0;margin-top:0}
+#source_pool article strong{overflow-wrap:anywhere;flex:1}
+#source_pool article .grid{margin:12px 0 10px}
+#source_pool .rows{margin-top:14px}
+#source_pool .line small{font-size:13px}
+#source_pool .remove{margin:0}
+#source_pool .edit{border:0;background:#eef6f4;color:#08765e;padding:5px 10px}
+#source_pool .options{grid-template-columns:repeat(4,minmax(0,1fr))}
+#source_pool .options .wide{grid-column:span 2}
+#source_pool .options .address{grid-column:1/-1}
+@media(max-width:640px){#source_pool .options{grid-template-columns:1fr 1fr}#source_pool article .line{gap:7px}#source_pool article strong{min-width:100%}#source_pool .remove{margin-left:auto}}
 [hidden]{display:none!important}
 @media(max-width:640px){.grid{grid-template-columns:1fr;gap:12px}nav{gap:4px;justify-content:space-between}nav button{font-size:14px;padding:9px 1px}section{padding:16px}header b{font-size:15px}main{margin-top:18px}header{gap:10px;font-size:14px}}
 </style>
@@ -42,16 +54,34 @@ output{flex:1;font-size:14px;color:#08765e;overflow-wrap:anywhere}
 <main>
 <h1>后台配置</h1>
 <nav aria-label="配置分类">
-<button data-key="news_sources">信息源</button>
+<button data-key="source_pool">新闻池</button>
+<button data-key="selection">AI 选题</button>
 <button data-key="model">模型服务</button>
 <button data-key="notifications">通知渠道</button>
 <button data-key="schedule">定时任务</button>
 </nav>
 <form autocomplete="off">
-<section id="news_sources" hidden>
-<div class="line"><h2>RSS / Atom 订阅</h2><button class="add" type="button">＋ 添加来源</button></div>
-<p>只抓取已启用的地址。全部停用后将无法生成简报。</p>
+<section id="source_pool" hidden>
+<div class="line"><h2>新闻池</h2><label><input type="checkbox" name="enabled">启用采集</label></div>
+<div class="grid">
+<label>每批候选上限<input type="number" min="1" max="500" name="max_candidates" required></label>
+<label>单个渠道默认上限<input type="number" min="1" max="50" name="default_max_items" required></label>
+</div>
+<p>按优先级轮流从启用的渠道取稿。数字越大越先入池，单源上限留空时使用默认值。变更渠道后请重新采集，历史批次保留原内容。</p>
+<div class="line"><h2 id="sources-count">采集渠道</h2><button class="add" type="button">＋ 添加渠道</button></div>
 <div class="rows"></div>
+</section>
+<section id="selection" hidden>
+<h2>AI 选题</h2>
+<p>调整偏好后，可在<a href="/dashboard" style="color:#08765e">任务面板</a>用同一批候选重新生成草稿。AI 会合并同一事件，排除重复、无依据的消息，按实际影响排序。</p>
+<div class="grid">
+<label>目标下限（不足时不凑数）<input type="number" min="1" max="15" name="min_items" required></label>
+<label>日报条数上限<input type="number" min="1" max="15" name="max_items" required></label>
+<label class="wide">重点关注（每行一项）<textarea rows="4" name="interests"></textarea></label>
+<label class="wide">尽量避开（每行一项）<textarea rows="3" name="avoid"></textarea></label>
+<label class="wide">同等证据下的来源优先顺序（逗号分隔）<input name="prefer_tiers"></label>
+<small class="wide">official 官方 · release 版本发布 · priority_x 关注账号 · curated_x X 精选 · analysis 媒体 · custom 自定义</small>
+</div>
 </section>
 <section id="model" hidden>
 <h2>模型服务</h2>
@@ -95,8 +125,12 @@ output{flex:1;font-size:14px;color:#08765e;overflow-wrap:anywhere}
 </article>
 </template>
 <template id="source">
-<label>来源名称<input name="name" required></label>
-<label class="wide">订阅地址<input name="url" type="url" placeholder="https://example.com/feed.xml" required></label>
+<label class="wide">来源名称<input name="name" required></label>
+<label class="address">订阅地址<input name="url" type="url" placeholder="RSS/Atom 地址或 https://x.com/账号" required></label>
+<label>渠道类型<select name="kind"><option value="">自动识别</option><option value="rss">RSS / Atom</option><option value="release">Atom 版本发布</option><option value="github">GitHub Releases API</option><option value="x">公开 X 账号</option><option value="json_x">Follow Builders</option><option value="aria_x">阿梨 · X 原帖</option></select></label>
+<label>来源分层<select name="tier"><option value="custom">自定义</option><option value="official">官方</option><option value="release">版本发布</option><option value="analysis">媒体</option><option value="priority_x">关注账号</option><option value="curated_x">X 精选</option></select></label>
+<label>优先级（0–100）<input type="number" name="priority" min="0" max="100" placeholder="50"></label>
+<label>单源上限<input type="number" name="max_items" min="1" max="50" placeholder="使用默认值"></label>
 </template>
 <template id="channel">
 <label>渠道类型<select name="type"><option value="feishu">飞书</option><option value="dingtalk">钉钉</option><option value="wecom">企业微信</option><option value="slack">Slack</option><option value="discord">Discord</option><option value="webhook">通用 Webhook</option></select></label>
@@ -109,7 +143,7 @@ output{flex:1;font-size:14px;color:#08765e;overflow-wrap:anywhere}
 <script>
 const $=s=>document.querySelector(s)
 const form=$('form'), statusBox=$('output'), saveButton=$('#save')
-let state, key='news_sources', dirty=false, busy=false
+let state, key='source_pool', dirty=false, busy=false
 function message(text,error=false){
   statusBox.classList.toggle('error',error)
   statusBox.textContent=text
@@ -125,6 +159,7 @@ async function request(path,body){
 function fill(node,values){
   for(const field of node.querySelectorAll('[name]')){
     if(field.type==='checkbox') field.checked=!!values[field.name]
+    else if(Array.isArray(values[field.name])) field.value=values[field.name].join(field.name==="prefer_tiers"?", ":"\n")
     else if(field.type==='password'){
       field.value=''
       field.placeholder=values[field.name==='api_key'?'has_key':'has_'+field.name]?'已配置，留空保留':'尚未配置'
@@ -137,18 +172,44 @@ function fill(node,values){
 function read(node){
   const data={}
   for(const f of node.querySelectorAll('[name]')){
+    if(node.id==='source_pool' && f.closest('article'))continue
     data[f.name]=f.type==='checkbox'?f.checked:f.type==='number'?f.valueAsNumber:f.value.trim()
   }
   return data
 }
-function changed(){dirty=true;message('有未保存的更改')}
+function countSources(){
+  const fields=[...document.querySelectorAll('#source_pool article [name=enabled]')]
+  $('#sources-count').textContent='采集渠道 · '+fields.filter(f=>f.checked).length+' / '+fields.length+' 已启用'
+}
+function changed(){if(key==='source_pool')countSources();dirty=true;message('有未保存的更改')}
 function addRow(values,existing){
-  const source=key==='news_sources'
+  const source=key==='source_pool'
   const node=$('#row').content.firstElementChild.cloneNode(true)
   node.querySelector('strong').textContent=values.name||values.id||(source?'新来源':'新渠道')
   node.querySelector('.grid').append($(source?'#source':'#channel').content.cloneNode(true))
   fill(node,values)
-  if(!source){
+  if(source){
+    const grid=node.querySelector('.grid')
+    grid.classList.add('options')
+    grid.firstElementChild.className='wide'
+    const line=node.querySelector('.line'),remove=node.querySelector('.remove')
+    const edit=document.createElement('button')
+    edit.type='button'
+    edit.className='edit'
+    const details=document.createElement('small')
+    const tier=node.querySelector('[name=tier]')
+    details.textContent=tier.selectedOptions[0]?.textContent+' · 优先级 '+(values.priority??50)
+    line.insertBefore(details,remove)
+    line.insertBefore(edit,remove)
+    function toggle(open){
+      grid.hidden=!open
+      edit.textContent=open?'收起':'编辑'
+      edit.setAttribute('aria-expanded',String(open))
+    }
+    toggle(!existing)
+    edit.onclick=()=>toggle(grid.hidden)
+    grid.addEventListener('invalid',()=>toggle(true),true)
+  }else{
     node.querySelector('[name=id]').readOnly=existing
     const type=node.querySelector('select')
     type.disabled=existing
@@ -169,14 +230,16 @@ function render(){
   for(const tab of document.querySelectorAll('nav button')) tab.classList.toggle('active',tab.dataset.key===key)
   for(const section of form.querySelectorAll('section')){
     section.hidden=section.id!==key
-    for(const f of section.querySelectorAll('input,select')) f.disabled=section.hidden
+    for(const f of section.querySelectorAll('input,select,textarea')) f.disabled=section.hidden
     if(section.hidden) for(const f of section.querySelectorAll('[type=password]')) f.value=''
   }
   const section=$('#'+key)
-  if(Array.isArray(state[key])){
+  if(key==='source_pool'||Array.isArray(state[key])){
     section.querySelector('.rows').replaceChildren()
-    for(const item of state[key]) addRow(item,true)
-    section.querySelector('.add').onclick=()=>addRow({enabled:key==='news_sources'},false)
+    if(key==='source_pool')fill(section,state.source_pool)
+    for(const item of (key==='source_pool'?state.news_sources:state[key])) addRow(item,true)
+    if(key==='source_pool')countSources()
+    section.querySelector('.add').onclick=()=>addRow({enabled:key==='source_pool'},false)
     $('#legacy').hidden=!state.legacy
   }else{
     fill(section,state[key])
@@ -198,6 +261,14 @@ form.onsubmit=async e=>{
   if(busy||!state)return
   const section=$('#'+key)
   const value=Array.isArray(state[key])?Array.from(section.querySelectorAll('article'),read):read(section)
+  if(key==='source_pool'){
+    value.sources=Array.from(section.querySelectorAll('article'),read)
+  }
+  if(key==='selection'){
+    for(const k of ['interests','avoid','prefer_tiers']){
+      value[k]=value[k].split(k==='prefer_tiers'?/[,，]/:/\n/).map(x=>x.trim()).filter(Boolean)
+    }
+  }
   if(key==='notifications'&&state.legacy&&!confirm('确认停止使用旧版飞书配置，并切换到本页渠道？'))return
   busy=true
   section.inert=true
