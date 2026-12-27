@@ -13,7 +13,7 @@ import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from . import db, feishu
-from . import notify, config, trending
+from . import notify, config, notification_trending, trending
 from .editions import CN, DAY, Schedule, issue_key, title, LABELS
 from .feishu_card import prepare, TEMPLATES
 
@@ -284,7 +284,7 @@ def notify_command(action: str, day: date | None, edition="morning") -> dict:
     return {"date": issue["date"], "notifications": notify.deliver(ROOT, issue)}
 
 
-def feishu_command(action: str, day: date | None, edition=None) -> dict:
+def feishu_command(action: str, day: date | None, edition=None, *, include_trending=False) -> dict:
     if action == "check":
         config = feishu.settings(ROOT)
         return {"enabled": config["enabled"], "signed": bool(config.get("secret")),
@@ -302,8 +302,9 @@ def feishu_command(action: str, day: date | None, edition=None) -> dict:
             raise ValueError("手动发送须指定 --date YYYY-MM-DD")
         return {"date": issue["date"], "feishu": feishu.deliver(ROOT, issue)}
     cards = {}
+    boards = notification_trending.load_boards(ROOT) if include_trending else ()
     for template in TEMPLATES:
-        payload, actual = prepare(issue, template)
+        payload, actual = prepare(issue, template, boards=boards)
         cards[template] = {"card": payload["card"], "actual": actual}
     page = (Path(__file__).parent / "templates" / "feishu_preview.html").read_text(encoding="utf-8-sig")
     data = json.dumps(cards, ensure_ascii=False).replace("<", r"\u003c")
@@ -337,6 +338,7 @@ def main():
     actions.add_parser("check", help="只检查本地设置，不联网")
     preview = actions.add_parser("preview", help="离线预览三种模板，默认最近一期")
     preview.add_argument("--date", type=date.fromisoformat)
+    preview.add_argument("--include-trending", action="store_true", help="在预览中附上本地热榜快照")
     send = actions.add_parser("send", help="向已启用的机器人实际发送一份已发布简报")
     send.add_argument("--date", type=date.fromisoformat, required=True)
     for command in (info, notice_send, preview, send):
@@ -372,7 +374,8 @@ def main():
     elif args.action == "publish":
         output = publish(args.draft, now)
     elif args.action == "feishu":
-        output = feishu_command(args.operation, getattr(args, "date", None), getattr(args, "edition", None))
+        output = feishu_command(args.operation, getattr(args, "date", None), getattr(args, "edition", None),
+                                include_trending=getattr(args, "include_trending", False))
     elif args.action == "notify":
         output = notify_command(args.operation, getattr(args, "date", None), getattr(args, "edition", None) or "morning")
     elif args.action == "sync":

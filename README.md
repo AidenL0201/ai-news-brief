@@ -134,6 +134,12 @@ curl.exe -X POST http://127.0.0.1:8080/api/sources `
 
 每个渠道按 `id + 期号` 独立防重。旧的 `feishu.local.json` 仍可兼容，但新项目建议统一使用 `config.json`。
 
+在“后台配置 → 通知渠道”勾选“附带 GitHub 热榜”，或在对应渠道中设置 `"include_trending": true`。旧版 `feishu.local.json` 也支持该字段。默认关闭，已有渠道可以继续沿用原消息格式。
+
+- 飞书三种卡片模板都支持折叠热榜，钉钉、企业微信、Slack 和 Discord 使用文末附录。通用 Webhook 在原有 JSON 字段之外附加 `trending` 数组，包含榜单链接、筛选条件、采集时间、刷新状态和上榜仓库。没有可用快照时省略该字段。
+- 最多附带 3 个已启用榜单，每榜前 3 条，标注缓存的采集时间。最近一次刷新失败时显示上次成功快照。卡片或文本空间不足时优先保留简报正文，省略放不下的热榜区块。热榜仅随非空简报附送。
+- `python -X utf8 news.py feishu preview --include-trending` 可离线查看三种带热榜的飞书模板。
+
 ## 架构
 
 ```text

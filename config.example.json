@@ -263,6 +263,7 @@
       "id": "feishu-main",
       "type": "feishu",
       "enabled": false,
+      "include_trending": false,
       "webhook": "",
       "secret": "",
       "template": "focus"
@@ -271,6 +272,7 @@
       "id": "dingtalk-main",
       "type": "dingtalk",
       "enabled": false,
+      "include_trending": false,
       "webhook": "",
       "secret": ""
     },
@@ -278,24 +280,28 @@
       "id": "wecom-main",
       "type": "wecom",
       "enabled": false,
+      "include_trending": false,
       "webhook": ""
     },
     {
       "id": "slack-main",
       "type": "slack",
       "enabled": false,
+      "include_trending": false,
       "webhook": ""
     },
     {
       "id": "discord-main",
       "type": "discord",
       "enabled": false,
+      "include_trending": false,
       "webhook": ""
     },
     {
       "id": "generic-webhook",
       "type": "webhook",
       "enabled": false,
+      "include_trending": false,
       "webhook": ""
     }
   ],

@@ -6,6 +6,7 @@ import re
 from urllib.parse import quote
 
 from .editions import title
+from . import notification_trending
 
 TEMPLATES = ("focus", "headlines", "full")
 MAX_BYTES = 20_000
@@ -123,12 +124,21 @@ def build(issue: dict, template: str) -> dict:
     return {"msg_type": "interactive", "card": card}
 
 
-def prepare(issue: dict, template: str) -> tuple[dict, str]:
+def prepare(issue: dict, template: str, *, boards=()) -> tuple[dict, str]:
     if template not in TEMPLATES:
         raise ValueError("template 须为 focus、headlines 或 full")
     # Keep one notification per issue. Never cut a URL, a sentence or a JSON body.
     for variant in dict.fromkeys((template, "headlines")):
         payload = build(issue, variant)
         if len(encode(payload)) + SIGNATURE_BYTES <= MAX_BYTES:
+            blocks = payload["card"]["body"]["elements"]
+            for board in boards:
+                heading = "GitHub 热榜 · " + notification_trending.label(board)
+                metadata = grey(notification_trending.timestamp(board))
+                rows = [md(f"{row['rank']}. {link(row['repo'], notification_trending.repo_url(row))}")
+                        for row in board["items"]]
+                blocks.append(panel(heading, [md(f"{metadata} · {link('查看榜单', board['url'])}"), *rows]))
+                if len(encode(payload)) + SIGNATURE_BYTES > MAX_BYTES:
+                    blocks.pop()
             return payload, variant
     raise ValueError("标题版仍超过飞书单条消息大小限制，未推送")

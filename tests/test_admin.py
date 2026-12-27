@@ -99,13 +99,15 @@ class AdminTests(unittest.TestCase):
         state = self.call(url, change)
         self.assertEqual(config.load_settings().api_key, "private-replacement")
         self.assertEqual(config.load_settings().auth_token, "private-token")
-        channel = dict(state["notifications"][0], webhook="", secret="", enabled=False)
+        channel = dict(state["notifications"][0], webhook="", secret="", enabled=False, include_trending=True)
         change = dict(section="notifications", value=[channel], revision=state["revision"])
         state = self.call(url, change)
         saved = notify.channels(self.root)[0]
         self.assertEqual(saved["secret"], "private-secret")
         self.assertTrue(saved["webhook"].endswith("private-hook"))
         self.assertFalse(saved["enabled"])
+        self.assertTrue(saved["include_trending"])
+        self.assertTrue(state["notifications"][0]["include_trending"])
         change["revision"] = state["revision"]
         channel.update(id="../escape")
         self.call(url, change, 400)

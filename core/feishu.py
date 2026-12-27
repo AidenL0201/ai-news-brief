@@ -11,6 +11,7 @@ import time
 
 from .editions import issue_key
 from .feishu_card import encode, MAX_BYTES, prepare, TEMPLATES
+from . import notification_trending
 
 CONFIG = "feishu.local.json"
 HOST = "open.feishu.cn"
@@ -33,6 +34,8 @@ def settings(root: Path) -> dict:
         raise ValueError(f"{CONFIG} 须为 UTF-8 JSON 文件") from None
     if not isinstance(data, dict) or type(data.get("enabled")) is not bool:
         raise ValueError(f"{CONFIG} 的 enabled 须为 true 或 false")
+    if type(data.get("include_trending", False)) is not bool:
+        raise ValueError("include_trending 须为 true 或 false")
     if data["enabled"]:
         url = data.get("webhook")
         if not isinstance(url, str) or not re.fullmatch(
@@ -97,7 +100,8 @@ def deliver(root: Path, issue: dict) -> dict:
         config = settings(root)
         if not config["enabled"]:
             return {"status": "disabled"}
-        payload, template = prepare(issue, config.get("template", "focus"))
+        boards = notification_trending.load_boards(root) if config.get("include_trending") else ()
+        payload, template = prepare(issue, config.get("template", "focus"), boards=boards)
         body = request_body(payload, config.get("secret", ""))
         marker = root / ".feishu" / f"{issue_key(issue)}.state"
         marker.parent.mkdir(exist_ok=True)

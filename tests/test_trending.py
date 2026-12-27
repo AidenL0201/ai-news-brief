@@ -7,8 +7,9 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from core import config, db, digest, feeds, service, trending
+from core import config, db, digest, feeds, notify, service, trending
 from core.editions import Schedule
+from test_news import article
 
 
 def card(repo, growth="1,234 stars today", description="小工具 &amp; CLI"):
@@ -150,6 +151,36 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(db.source_pool(batch["id"]), batch)
         self.assertEqual(len(db.recent_source_pools()), 1)
         self.assertFalse(db.recent_jobs())
+
+    def test_published_webhook_adds_cached_boards_only_for_opted_in_channels(self):
+        root = digest.ROOT
+        channels = [dict(id="extended", type="webhook", enabled=True, include_trending=True,
+                         webhook="https://example.org/extended"),
+                    dict(id="existing", type="webhook", enabled=True, webhook="https://example.org/existing")]
+        settings = {"news_sources": [SPEC], "notifications": channels}
+        (root / "config.json").write_text(json.dumps(settings), encoding="utf-8")
+        draft = root / "draft.json"
+        issue = dict(self.slot.metadata(), items=[article(self.slot.day)], note="编辑备注")
+        draft.write_text(json.dumps(issue), encoding="utf-8")
+        with patch.object(config, "ROOT", root), patch.object(notify, "_post", return_value=(200, "")) as post:
+            with patch.object(feeds, "_request_bytes", return_value=PAGE):
+                service.refresh_trending(settings=self.settings)
+            with patch.object(feeds, "_request_bytes", return_value=b"bad html"):
+                service.refresh_trending(settings=self.settings)
+            post.assert_not_called()
+            self.assertEqual(digest.publish(draft, self.slot.due)["notifications"]["status"], "sent")
+            self.assertEqual(digest.publish(draft, self.slot.due)["notifications"]["status"], "skipped")
+        self.assertEqual(post.call_count, 2)
+        _, extended = post.call_args_list[0].args
+        _, existing = post.call_args_list[1].args
+        board, = extended.pop("trending")
+        self.assertEqual(extended, existing)
+        self.assertEqual(set(existing), {"title", "edition", "date", "items", "note"})
+        self.assertEqual([row["repo"] for row in board["items"]], ["org/old", "org/tool"])
+        self.assertEqual(board["items"][0]["url"], "https://github.com/org/old")
+        self.assertTrue(board["fetched_at"])
+        self.assertTrue(board["failed"])
+        self.assertNotIn("trending", digest.load_issues()[0])
 
     def test_distinct_filters_disabled_sources_and_safe_offline_html(self):
         other = dict(SPEC, id="second", since="monthly", language="go", max_items=1)

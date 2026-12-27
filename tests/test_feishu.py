@@ -10,6 +10,7 @@ from core import feishu
 from core import feishu_card as cards
 from core import digest as news
 from test_news import article
+from test_notify import BOARD
 
 
 class FeishuTests(unittest.TestCase):
@@ -121,6 +122,26 @@ class FeishuTests(unittest.TestCase):
                         self.assertIn(part, str(block))
                         self.assertEqual(content.count(part), 1)
         self.https.assert_not_called()
+
+    def test_legacy_webhook_and_preview_support_cached_trending_in_all_templates(self):
+        self.enable(include_trending=True)
+        with patch.object(feishu.notification_trending, "load_boards", return_value=[BOARD]):
+            result = self.publish()
+            preview = news.feishu_command("preview", self.day, include_trending=True)
+        self.assertEqual(result["template"], "focus")
+        self.assertIn(b"https://github.com/org/tool", self.http.request.call_args.args[2])
+        page = Path(preview["preview"]).read_text(encoding="utf-8")
+        self.assertEqual(page.count("https://github.com/org/tool"), 3)
+        self.https.assert_called_once()
+
+    def test_trending_does_not_force_a_smaller_feishu_template(self):
+        issue = dict(self.issue, items=[dict(self.issue["items"][0], summary="")])
+        base = len(cards.encode(cards.build(issue, "full")))
+        issue["items"][0]["summary"] = "x" * (cards.MAX_BYTES - cards.SIGNATURE_BYTES - base)
+        original, _ = cards.prepare(issue, "full")
+        actual, template = cards.prepare(issue, "full", boards=[BOARD])
+        self.assertEqual(actual, original)
+        self.assertEqual(template, "full")
 
     def test_no_send_for_backfill_empty_or_invalid(self):
         self.enable()

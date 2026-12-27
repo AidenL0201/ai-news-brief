@@ -15,9 +15,9 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from .editions import issue_key, title
-from . import feishu
+from . import feishu, notification_trending
 from .config import read_config
-from .feishu_card import prepare
+from .feishu_card import prepare, TEMPLATES
 
 CONFIG = "config.json"
 
@@ -41,6 +41,8 @@ def parse_channels(cfg: dict) -> list[dict] | None:
         item["type"] = str(item.get("type") or "webhook").strip().lower()
         if type(item.get("enabled", False)) is not bool:
             raise ValueError(f"notifications 第 {i} 项 enabled 须为 true 或 false")
+        if type(item.get("include_trending", False)) is not bool:
+            raise ValueError(f"notifications 第 {i} 项 include_trending 须为 true 或 false")
         if item["enabled"] and item["type"] not in {"feishu", "dingtalk", "wecom", "slack", "discord", "webhook"}:
             raise ValueError(f"不支持通知类型 {item['type']}")
         if any(existing["id"] == item["id"] for existing in result):
@@ -51,19 +53,33 @@ def parse_channels(cfg: dict) -> list[dict] | None:
                 raise ValueError(f"通知渠道 {item['id']} 的 Webhook 必须是 HTTPS")
             if item["type"] == "feishu" and "open.feishu.cn/open-apis/bot/v2/hook/" not in webhook:
                 raise ValueError("飞书 Webhook 地址格式不正确")
-            if item["type"] == "feishu" and item.get("template", "focus") not in {"focus", "headlines", "full"}:
+            if item["type"] == "feishu" and item.get("template", "focus") not in TEMPLATES:
                 raise ValueError("飞书 template 须为 focus、headlines 或 full")
         result.append(item)
     return result
 
 
-def _text(issue: dict) -> str:
+def _text(issue: dict, kind: str, boards) -> str:
     lines = [f"{title(issue)} · {issue['date']}", ""]
     if issue.get("note"):
         lines += [issue["note"], ""]
     for i, row in enumerate(issue["items"], 1):
         lines += [f"{i}. {row['title']}", row["summary"], f"影响：{row['impact']}", f"来源：{row['source']} {row['url']}", ""]
-    return "\n".join(lines).strip()
+    text = "\n".join(lines).strip()
+    for board in boards:
+        heading = f"GitHub 热榜 · {notification_trending.label(board)}"
+        section = [heading, notification_trending.timestamp(board)]
+        for row in board["items"]:
+            url = notification_trending.repo_url(row)
+            repo = f"[{row['repo']}]({url})" if kind in ("dingtalk", "wecom") else url
+            section.append(f"{row['rank']}. {repo}")
+        combined = text + "\n\n" + "\n".join(section)
+        # Bound the optional appendices without changing how the digest itself is rendered.
+        fits = (len(combined.encode("utf-16-le")) <= 3800 if kind == "discord"
+                else len(combined.encode("utf-8")) <= 4000)
+        if fits:
+            text = combined
+    return text
 
 
 def _marker(root: Path, channel_id: str, day: str) -> Path:
@@ -96,12 +112,17 @@ def _post(url: str, payload: dict, timeout: int = 10) -> tuple[int, str]:
         return response.status, ""
 
 
-def _payload(channel: dict, issue: dict) -> tuple[str, dict]:
+def _payload(channel: dict, issue: dict, boards=()) -> tuple[str, dict]:
     kind = channel["type"]
-    text = _text(issue)
-    if kind == "feishu":
-        payload, actual = prepare(issue, channel.get("template", "focus"))
+    if kind == "webhook":
+        payload = {"title": title(issue), "edition": issue.get("edition", "morning"),
+                   "date": issue["date"], "items": issue["items"]}
+        if issue.get("note"):
+            payload["note"] = issue["note"]
+        if boards:
+            payload["trending"] = boards
         return channel["webhook"], payload
+    text = _text(issue, kind, boards)
     if kind == "dingtalk":
         secret = str(channel.get("secret", ""))
         url = channel["webhook"]
@@ -115,12 +136,10 @@ def _payload(channel: dict, issue: dict) -> tuple[str, dict]:
         return channel["webhook"], {"msgtype": "markdown", "markdown": {"content": text}}
     if kind == "slack":
         return channel["webhook"], {"text": text}
-    if kind == "discord":
-        return channel["webhook"], {"content": text[:1900]}
-    return channel["webhook"], {"title": title(issue), "edition": issue.get("edition", "morning"), "date": issue["date"], "items": issue["items"], **({"note": issue["note"]} if issue.get("note") else {})}
+    return channel["webhook"], {"content": text[:1900]}
 
 
-def _deliver_one(root: Path, issue: dict, channel: dict) -> dict:
+def _deliver_one(root: Path, issue: dict, channel: dict, boards) -> dict:
     channel_id = channel["id"]
     if not channel.get("enabled", False):
         return {"id": channel_id, "type": channel["type"], "status": "disabled"}
@@ -133,21 +152,24 @@ def _deliver_one(root: Path, issue: dict, channel: dict) -> dict:
     if existing:
         return {"id": channel_id, "type": channel["type"], **existing}
     try:
-        local = dict(channel, webhook=webhook)
-        url, payload = _payload(local, issue)
+        details = {}
         if channel["type"] == "feishu":
+            requested = channel.get("template", "focus")
+            payload, actual = prepare(issue, requested, boards=boards)
             body = feishu.request_body(payload, str(channel.get("secret", "")))
-            code, hint = feishu.post(url, body)
+            code, hint = feishu.post(webhook, body)
             if code != 0:
                 marker.unlink(missing_ok=True)
                 return {"id": channel_id, "type": channel["type"], "status": "failed", "message": hint}
+            details = {"template": actual, "fallback": actual != requested, "bytes": len(body)}
         else:
+            url, payload = _payload(dict(channel, webhook=webhook), issue, boards)
             status, _ = _post(url, payload)
             if status < 200 or status >= 300:
                 marker.unlink(missing_ok=True)
                 return {"id": channel_id, "type": channel["type"], "status": "failed", "message": f"远端返回 HTTP {status}"}
         marker.write_text("sent", encoding="ascii")
-        return {"id": channel_id, "type": channel["type"], "status": "sent"}
+        return {"id": channel_id, "type": channel["type"], "status": "sent", **details}
     except Exception as exc:
         # Do not expose webhook URLs, secrets or raw remote response bodies.
         if isinstance(exc, ValueError):
@@ -161,7 +183,10 @@ def deliver(root: Path, issue: dict) -> dict:
     if configured is None:
         # Preserve the old Feishu contract and its marker semantics.
         return feishu.deliver(root, issue)
-    results = [_deliver_one(root, issue, channel) for channel in configured]
+    boards = notification_trending.load_boards(root) if issue["items"] and any(
+        channel.get("enabled") and channel.get("include_trending") for channel in configured) else ()
+    results = [_deliver_one(root, issue, channel, boards if channel.get("include_trending") else ())
+               for channel in configured]
     active = [x for x in results if x["status"] not in ("disabled", "empty")]
     if not active:
         status = "empty" if not issue["items"] else "disabled"
