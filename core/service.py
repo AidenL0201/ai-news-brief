@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 import json
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from .editions import DAY, LABELS, Schedule, Slot
 from . import db, feeds, llm, trending
@@ -22,7 +23,20 @@ class PoolError(ValueError):
     """A public, actionable message without provider error details."""
 
 
-RECOVERY_PROMPT = """上一轮编辑选出的条目少于目标数量，但候选池并非空。请在不降低证据门槛的前提下补选，最多选择 target_items 条，至少保留 required_min_items 条。只能选择窗口内有明确发布时间、原文可核验且存在具体版本、公告、论文或代码变化的候选。不要选择纯营销、模糊 X 暗示或只有热榜排名的项目；如果证据不足，宁可少于目标，不要凑数。只返回与上一轮相同格式的 JSON。"""
+REPOSITORY_POLICY = """同一 GitHub 仓库每期至多一条。先比较该仓库所有候选，只选用户影响最大的实质变化，优先新模型支持、重要功能、兼容性或安全变化，不按版本新旧决定。跳过例行构建、内部算子调整和无明确用户收益的微优化。不得把其他版本的变化写到所选版本名下。优先覆盖不同来源和不同事件。"""
+RECOVERY_PROMPT = """这是补选，首轮入选的标题已加入 recent_titles。只从本轮 candidates 中选不同的新事件，使用本轮编号。不要重复首轮或为补足数量降低证据标准；没有合格补充时返回空列表。"""
+
+
+def _github_repo(url):
+    parsed = urlsplit(url)
+    parts = unquote(parsed.path).strip("/").casefold().split("/")
+    if parsed.hostname == "api.github.com" and parts[0] == "repos":
+        parts = parts[1:]
+    elif parsed.hostname not in ("github.com", "www.github.com"):
+        return None
+    if len(parts) < 2 or not parts[0] or not parts[1]:
+        return None
+    return parts[0], parts[1].removesuffix(".git")
 
 
 def unique_rows(rows, history):
@@ -114,7 +128,17 @@ def _bind_items(result, candidates, history, limit):
         attribution = ("X @" + source["handle"] if source.get("handle") else
                        source.get("source_name") or source.get("source"))
         selected.append(dict(row, url=source["url"], published_at=source["published_at"], source=attribution))
-    items = list(unique_rows(selected, history))[:limit]
+    items = []
+    repositories = set()
+    for row in unique_rows(selected, history):
+        repository = _github_repo(row["url"])
+        if repository:
+            if repository in repositories:
+                continue
+            repositories.add(repository)
+        items.append(row)
+        if len(items) == limit:
+            break
     output = {"items": items}
     if result["items"] and not items:
         output["note"] = "本期候选事件均已报道。"
@@ -127,8 +151,7 @@ def _fallback_item(candidates, history, limit):
     """Keep one directly verifiable release when the editor abstains twice."""
     if not candidates or limit < 1:
         return None
-    kind_rank = {"github": 0, "release": 0, "rss": 1, "json": 1,
-                 "github_trending": 2, "json_x": 3, "x": 4}
+    kind_rank = {"github": 0, "release": 0, "rss": 1, "json": 1, "json_x": 3, "x": 4}
     rows = sorted(candidates, key=lambda row: row.get("published_at", ""), reverse=True)
     rows.sort(key=lambda row: (kind_rank.get(row.get("source_kind"), 5),
                                -int(row.get("source_priority", 0))))
@@ -151,43 +174,56 @@ def _fallback_item(candidates, history, limit):
     return None
 
 
+def _select(candidates, history, slot, settings, *, supplement=None):
+    policy = settings.selection()
+    rules = SYSTEM_PROMPT + "\n" + REPOSITORY_POLICY
+    if supplement is not None:
+        policy.update(min_items=0, target_items=supplement, max_items=supplement)
+        rules += "\n" + RECOVERY_PROMPT
+    keys = ("title", "summary", "url", "published_at", "source_name", "source_tier", "handle", "prerelease")
+    prompt = {"date": str(slot.day), "topics": news.TOPICS,
+              "recent_titles": [row["title"] for row in history],
+              "window": {"after": slot.start.isoformat(), "through": slot.end.isoformat()},
+              "selection_policy": policy,
+              "candidates": [dict({key: row[key] for key in keys if key in row}, candidate_id=position)
+                             for position, row in enumerate(candidates, 1)]}
+    messages = [{"role": "system", "content": rules},
+                {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)}]
+    result = llm.chat_json(messages, settings)
+    return _bind_items(result, candidates, history, policy["max_items"])
+
+
 def _edit(batch, slot, settings):
     if batch["status"] == "failed":
         raise PoolError("所有渠道采集失败，请核对渠道状态后重试")
     history = list(news.recent(slot.day, news.load_issues(), slot.edition))
-    candidates = list(unique_rows(batch["entries"], history))
-    policy = settings.selection()
-    order = {tier: rank for rank, tier in enumerate(policy["prefer_tiers"])}
-    candidates.sort(key=lambda c: (order.get(c.get("source_tier"), len(order)), -c.get("source_priority", 0)))
+    entries = (row for row in batch["entries"] if row.get("source_kind") != trending.KIND)
+    candidates = list(unique_rows(entries, history))
     if not candidates:
         if batch["status"] != "collected":
             raise PoolError("部分渠道异常且没有新候选，已停止生成，请核对采集状态")
-        result = {"items": [], "note": "所选渠道在本期窗口内没有新的可用候选。"}
-    else:
-        keys = ("title", "summary", "url", "published_at", "source_name", "source_tier", "handle", "prerelease", "trending")
-        prompt = {"date": str(slot.day), "topics": news.TOPICS,
-                  "recent_titles": [row["title"] for row in history],
-                  "window": {"after": slot.start.isoformat(), "through": slot.end.isoformat()},
-                  "selection_policy": policy,
-                  "candidates": [dict({k: row[k] for k in keys if k in row}, candidate_id=i)
-                                 for i, row in enumerate(candidates, 1)]}
-        messages = [{"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)}]
-        result = llm.chat_json(messages, settings)
-    output = _bind_items(result, candidates, history, settings.selection_max_items)
-    required = min(settings.selection_min_items, settings.selection_max_items)
+        return news.validate({**slot.metadata(), "items": [], "note": "所选渠道在本期窗口内没有新的可用候选。"}), 0
+
+    order = {tier: rank for rank, tier in enumerate(settings.selection_prefer_tiers)}
+    candidates.sort(key=lambda row: (order.get(row.get("source_tier"), len(order)), -row.get("source_priority", 0)))
+    output = _select(candidates, history, slot, settings)
+    chosen = output["items"]
     target = min(settings.selection_target_items, settings.selection_max_items)
-    if candidates and len(output["items"]) < min(target, len(candidates)):
-        recovery_prompt = dict(prompt, required_min_items=required, target_items=target,
-                               previous_note=output.get("note", ""))
-        recovered = llm.chat_json([
-            {"role": "system", "content": RECOVERY_PROMPT},
-            {"role": "user", "content": json.dumps(recovery_prompt, ensure_ascii=False)},
-        ], settings)
-        recovered_output = _bind_items(recovered, candidates, history, settings.selection_max_items)
-        if len(recovered_output["items"]) > len(output["items"]):
-            output = recovered_output
-    if candidates and len(output["items"]) < required:
+    if len(chosen) < target:
+        occupied = {_github_repo(row["url"]) for row in chosen} - {None}
+        excluded = history + chosen
+        remaining = [row for row in unique_rows(candidates, excluded) if _github_repo(row["url"]) not in occupied]
+        if remaining:
+            try:
+                extra = _select(remaining, excluded, slot, settings, supplement=target - len(chosen))
+                if extra["items"]:
+                    combined = {"items": chosen + extra["items"], **slot.metadata()}
+                    return news.validate(combined), len(candidates)
+            except (OSError, RuntimeError, ValueError):
+                if not chosen:
+                    raise
+                output["note"] = "补选未成功，保留首轮选题。"
+    if not chosen and settings.selection_min_items:
         fallback = _fallback_item(candidates, history, settings.selection_max_items)
         if fallback:
             output = fallback

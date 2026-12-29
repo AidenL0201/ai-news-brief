@@ -173,6 +173,58 @@ class ServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(service.PoolError, "所有渠道采集失败"):
             service.select_batch(batch["id"], settings=settings, now=slot.end)
 
+    def test_repository_cap_applies_before_limit_and_resets_each_issue(self):
+        links = ["https://github.com/GGML-org/llama.cpp/releases/tag/b13762",
+                 "https://github.com/ggml-org/LLAMA.cpp/releases/tag/b13773?view=1",
+                 "https://api.github.com/repos/ggml-org/llama.cpp/releases/42",
+                 "https://github.com/ggml-org/other/releases/tag/v1",
+                 "https://github.com/another/llama.cpp/releases/tag/v2",
+                 "https://example.org/a", "https://example.org/b"]
+        rows = [dict(title=f"新闻 {index}", url=url, published_at="2026-01-02T07:00:00+08:00")
+                for index, url in enumerate(links)]
+        result = service._bind_items({"items": rows}, rows, [], 5)
+        self.assertEqual([row["url"] for row in result["items"]], [links[0], *links[3:]])
+        next_day = service._bind_items({"items": rows}, rows, [rows[0]], 1)
+        self.assertEqual(next_day["items"][0]["url"], links[1])
+
+    def test_supplement_keeps_first_picks_and_excludes_selected_repositories(self):
+        self.enterContext(patch.object(digest, "ROOT", self.path.parent))
+        settings = config.Settings("key", selection_min_items=4, selection_target_items=4)
+        slot = Schedule(settings).slot(date(2026, 1, 2), "morning")
+        links = ["https://github.com/org/tool/releases/tag/patch",
+                 "https://github.com/org/tool/releases/tag/feature",
+                 "https://example.org/first",
+                 "https://github.com/org/other/releases/tag/v1",
+                 "https://github.com/org/other/releases/tag/v2",
+                 "https://example.org/second"]
+        entries = [dict(title=f"原题 {index}", url=url, published_at=slot.end.isoformat(), source_name="测试源")
+                   for index, url in enumerate(links)]
+        entries.append(dict(entries[0], title="旧批次热榜", source_kind="github_trending",
+                            url="https://github.com/chart/only/releases/tag/v1"))
+        batch = dict(status="collected", entries=entries)
+
+        def pick(position, title):
+            return dict(candidate_id=position, title=title, category=digest.TOPICS[0], summary="事实", impact="影响")
+
+        first = {"items": [pick(2, "新模型支持"), pick(1, "小补丁"), pick(3, "首轮新闻")]}
+        second = {"items": [pick(1, "另一个项目"), pick(2, "另一个小补丁"), pick(3, "补选新闻")]}
+        with patch.object(service.llm, "chat_json", side_effect=[first, second]) as chat:
+            issue, count = service._edit(batch, slot, settings)
+        self.assertEqual(count, 6)
+        self.assertEqual(len(batch["entries"]), 7)
+        supplement = json.loads(chat.call_args.args[0][1]["content"])
+        self.assertEqual([row["url"] for row in supplement["candidates"]], links[3:])
+        self.assertEqual(supplement["selection_policy"]["max_items"], 2)
+        self.assertIn("首轮新闻", supplement["recent_titles"])
+        self.assertEqual([row["url"] for row in issue["items"]], [links[1], links[2], links[3], links[5]])
+        with patch.object(service.llm, "chat_json", side_effect=[first, TimeoutError()]):
+            issue, count = service._edit(batch, slot, settings)
+        self.assertEqual([row["url"] for row in issue["items"]], [links[1], links[2]])
+        with patch.object(service.llm, "chat_json", return_value={"items": first["items"][:2]}) as chat:
+            issue, count = service._edit(dict(batch, entries=entries[:2]), slot, settings)
+        chat.assert_called_once()
+        self.assertEqual([row["url"] for row in issue["items"]], [links[1]])
+
     def test_empty_model_result_recovers_a_verifiable_candidate(self):
         root = self.path.parent
         self.enterContext(patch.object(service.news, "ROOT", root))
