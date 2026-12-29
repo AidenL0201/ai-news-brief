@@ -52,17 +52,13 @@ def normalize(source):
 
 
 def configured(settings):
-    """Collapse identical filters, retaining the largest requested board."""
+    """Merge board subscriptions with the same period and language."""
     boards = {}
     if settings.source_pool_enabled:
         for source in settings.active_sources():
-            if not source.get("enabled", True) or not is_board(source):
-                continue
-            spec = normalize(source)
-            limit = int(source.get("max_items") or settings.source_pool_default_max_items)
-            url = spec["url"]
-            spec["max_items"] = max(boards.get(url, {}).get("max_items", 0), min(50, max(1, limit)))
-            boards[url] = spec
+            if source.get("enabled", True) and is_board(source):
+                spec = normalize(source)
+                boards.setdefault(spec["url"], spec)
     return boards
 
 

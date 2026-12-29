@@ -115,6 +115,23 @@ class AdminTests(unittest.TestCase):
             self.assertEqual(self.call(path, {"edition": "evening"}), {"collected": 0})
             preview.assert_called_once_with("evening")
 
+    def test_batch_draft_routes_use_the_same_composer(self):
+        self.sign_in()
+        for path in ("/api/pool/compose", "/api/pool/select"):
+            self.call(path, {"batch_id": 0}, expected=400)
+            with patch.object(web.service, "compose_batch", return_value={"editing": {"included": 90}}) as compose:
+                self.assertEqual(self.call(path, {"batch_id": 4})["editing"]["included"], 90)
+                compose.assert_called_once_with(4)
+
+    def test_fresh_service_creates_reader_without_publishing(self):
+        (self.root / "reader.html").write_bytes((web.news.ROOT / "reader.html").read_bytes())
+        with patch.object(web.news, "ROOT", self.root), patch.object(db, "DB_PATH", self.root / "fresh.db"), \
+                patch.object(web, "ThreadingHTTPServer"), patch.object(web, "Thread"), \
+                patch.object(notify, "deliver", side_effect=AssertionError), patch("builtins.print"):
+            web.serve()
+            self.assertIn('id="data"', self.call("/reader"))
+            self.assertEqual(db.recent_jobs(), [])
+
     def test_edit(self):
         self.sign_in()
         url = "/api/admin/config"
@@ -167,37 +184,22 @@ class AdminTests(unittest.TestCase):
         self.call(url, change)
         self.assertEqual(config.load_settings().schedule_time, "07:00")
 
-    def test_pool_and_selection_configuration(self):
+    def test_pool_retains_enabled_sources_and_rejects_unknown_sections(self):
         self.sign_in()
         url = "/api/admin/config"
         state = self.call(url)
+        self.assertEqual(set(state["source_pool"]), {"enabled"})
         source = dict(id="pool-feed", name="池来源", url="https://example.org/feed", enabled=True,
-                      kind="rss", tier="official", priority=90, max_items=4)
-        value = dict(state["source_pool"], max_candidates=30, default_max_items=6, sources=[source])
+                      kind="rss", tier="official", priority=90)
+        value = dict(enabled=True, sources=[source])
         state = self.call(url, dict(section="source_pool", value=value, revision=state["revision"]))
-        self.assertEqual(config.load_settings().source_pool_max_candidates, 30)
-        self.assertEqual(config.load_settings().news_sources[0]["id"], "pool-feed")
-        selection = dict(state["selection"], min_items=2, max_items=8,
-                         interests=["Codex 和 AI 编程"], avoid=["闲聊"],
-                         prefer_tiers=["official", "priority_x"])
-        state = self.call(url, dict(section="selection", value=selection, revision=state["revision"]))
-        settings = config.load_settings()
-        self.assertEqual(settings.selection_mode, "channels")
-        self.assertEqual(settings.selection_min_items, 2)
-        self.assertEqual(settings.selection_prefer_tiers, ("official", "priority_x"))
-        self.assertEqual(settings.selection_min_score, 7)
+        self.assertEqual(state["news_sources"], [source])
+        self.assertEqual(list(config.load_settings().active_sources()), [source])
         self.assertIn("github-sglang", [s["id"] for s in state["builtin_sources"]])
-        self.assertEqual(len(state["news_sources"]), 1)
-        for invalid in [True, -1, 11]:
-            self.call(url, dict(section="selection", value=dict(selection, min_score=invalid),
-                                revision=state["revision"]), 400)
-        self.call(url, dict(section="selection", value=dict(selection, mode="bad"),
-                            revision=state["revision"]), 400)
-        selection.update(mode="curated", min_score=7, target_items=10, max_items=15)
-        state = self.call(url, dict(section="selection", value=selection, revision=state["revision"]))
-        self.assertEqual(state["selection"]["min_score"], 7)
-        self.assertEqual(config.load_settings().selection_mode, "curated")
-        self.assertEqual(config.load_settings().selection_target_items, 10)
+        self.call(url, dict(section="unknown", value={}, revision=state["revision"]), expected=400)
+        state = self.call(url, dict(section="source_pool", value={"enabled": False}, revision=state["revision"]))
+        self.assertEqual(state["news_sources"], [source])
+        self.assertEqual(self.call("/api/status")["source_pool"], {"enabled": False})
 
     def test_trending_config_refresh_and_public_cache(self):
         self.enterContext(patch.object(db, "DB_PATH", self.root / "test.db"))
@@ -208,12 +210,12 @@ class AdminTests(unittest.TestCase):
         self.sign_in()
         state = self.call(url)
         source = dict(id="chart", name="custom-name", kind="github_trending", enabled=True,
-                      url="https://github.com/trending", language="Python", since="weekly", max_items=8)
+                      url="https://github.com/trending", language="Python", since="weekly")
         change = dict(section="news_sources", value=[source], revision=state["revision"])
         state = self.call(url, change)
         saved = state["news_sources"][0]
         self.assertEqual(saved["url"], "https://github.com/trending/python?since=weekly")
-        self.assertEqual((saved["language"], saved["since"], saved["max_items"]), ("python", "weekly", 8))
+        self.assertEqual((saved["language"], saved["since"]), ("python", "weekly"))
         change.update(revision=state["revision"], value=[dict(source, since="yearly")])
         self.call(url, change, 400)
         self.call(refresh, {}, 403, origin="cross-site")

@@ -82,10 +82,7 @@ class Handler(BaseHTTPRequestHandler):
         schedule = admin.view(ROOT)["schedule"]
         return dict(ready=bool(settings.api_key), model=settings.model if settings.api_key else "",
                     issue_date=news.Schedule(settings).latest(datetime.now(news.CN)).key,
-                    news_sources=count, source_pool=dict(enabled=settings.source_pool_enabled,
-                                                         max_candidates=settings.source_pool_max_candidates,
-                                                         default_max_items=settings.source_pool_default_max_items),
-                    selection=settings.selection(),
+                    news_sources=count, source_pool=dict(enabled=settings.source_pool_enabled),
                     schedule=dict(schedule, time=settings.schedule_time),
                     notifications=notify.check(ROOT))
 
@@ -132,7 +129,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
-        tasks = ("/api/generate", "/api/publish", "/api/pool/collect", "/api/pool/select", "/api/trending/refresh")
+        tasks = ("/api/generate", "/api/publish", "/api/pool/collect", "/api/pool/compose", "/api/pool/select", "/api/trending/refresh")
         service_api = path in tasks or path == "/api/sources"
         if not service_api and path not in ("/api/admin/login", "/api/admin/logout", "/api/admin/config", "/api/admin/preview"):
             return self._json({"error": "未找到"}, 404)
@@ -152,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
                         result = service.refresh_trending()
                     elif path == "/api/pool/collect":
                         result = service.collect()
-                    elif path == "/api/pool/select":
+                    elif path in ("/api/pool/compose", "/api/pool/select"):
                         length = int(self.headers.get("Content-Length", "0"))
                         if not 0 < length <= 2048:
                             raise service.PoolError("请指定采集批次")
@@ -160,7 +157,7 @@ class Handler(BaseHTTPRequestHandler):
                         batch_id = body.get("batch_id") if isinstance(body, dict) else None
                         if type(batch_id) is not int or not 0 < batch_id < 2**63:
                             raise service.PoolError("请选择有效的采集批次")
-                        result = service.select_batch(batch_id)
+                        result = service.compose_batch(batch_id)
                     else:
                         result = service.generate(path == "/api/publish")
                 except service.PoolError as exc:
@@ -213,7 +210,10 @@ def _scheduler(stop: Event):
 def serve():
     db.init()
     settings = llm.load_settings()
-    synced = db.sync_issues(news.load_issues(), limit=2, before=news.Schedule(settings).latest(datetime.now(news.CN)).key)
+    issues = news.load_issues()
+    if not (ROOT / "index.html").is_file():
+        news.rebuild(issues)
+    synced = db.sync_issues(issues, limit=2, before=news.Schedule(settings).latest(datetime.now(news.CN)).key)
     if synced:
         print(f"SQLite synced issues: {', '.join(synced)}", flush=True)
     server = ThreadingHTTPServer((settings.host, settings.port), Handler)

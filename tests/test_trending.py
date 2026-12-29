@@ -21,7 +21,7 @@ def card(repo, growth="1,234 stars today", description="小工具 &amp; CLI"):
 
 
 SPEC = dict(id="rank", name="custom-name", kind="github_trending", tier="release", enabled=True,
-            url="https://github.com/trending?since=daily", max_items=2)
+            url="https://github.com/trending?since=daily")
 PAGE = (card("org/old") + card("org/tool", "9,999 stars today") + card("org/skipped")).encode()
 
 
@@ -56,7 +56,6 @@ class ParsingTests(unittest.TestCase):
     def test_config_defaults_and_urls(self):
         default = trending.configured(config.Settings(""))
         self.assertEqual(list(default), [SPEC["url"]])
-        self.assertEqual(default[SPEC["url"]]["max_items"], 10)
         example = json.loads((config.ROOT / "config.example.json").read_text(encoding="utf-8"))
         self.assertEqual(trending.configured(config.parse_settings(example)), default)
         self.assertEqual(trending.configured(config.parse_settings({"news_sources": []})), {})
@@ -101,9 +100,9 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(batch["entry_count"], 0)
         self.assertEqual(batch["entries"], [])
         self.assertEqual(len(trending.public_boards(self.settings)[0]["items"]), 3)
-        result = service.select_batch(batch["id"], settings=self.settings, now=self.slot.end)
+        result = service.compose_batch(batch["id"], settings=self.settings, now=self.slot.end)
         self.assertEqual(result["issue"]["items"], [])
-        self.assertEqual(result["candidates"], 0)
+        self.assertEqual(result["editing"]["included"], 0)
 
     def test_rate_limit_retains_board_but_does_not_make_news(self):
         def fetch(url):
@@ -116,7 +115,7 @@ class SnapshotTests(unittest.TestCase):
         self.assertNotIn("private-details", str(batch))
         self.assertEqual(trending.public_boards(self.settings)[0]["items"], [])
         with self.assertRaises(service.PoolError):
-            service.select_batch(batch["id"], settings=self.settings, now=self.slot.end)
+            service.compose_batch(batch["id"], settings=self.settings, now=self.slot.end)
 
     def test_cache_survives_failure_and_does_not_rewrite_batch(self):
         batch, _ = self.collect(lambda url: PAGE if url == SPEC["url"] else b"[]")
@@ -167,7 +166,7 @@ class SnapshotTests(unittest.TestCase):
         self.assertNotIn("trending", digest.load_issues()[0])
 
     def test_distinct_filters_disabled_sources_and_safe_offline_html(self):
-        other = dict(SPEC, id="second", since="monthly", language="go", max_items=1)
+        other = dict(SPEC, id="second", since="monthly", language="go")
         settings = config.Settings("", news_sources=(SPEC, other, dict(SPEC, id="off", enabled=False, language="rust")))
         html = (card("org/a", description="&lt;/script&gt;&lt;img src=x&gt;") + card("org/b")).encode()
         with patch.object(feeds, "_request_bytes", return_value=html) as fetch:
@@ -214,9 +213,9 @@ class SnapshotTests(unittest.TestCase):
         self.assertTrue(board["failed"])
         self.assertEqual(board["items"], [])
 
-    def test_duplicate_boards_keep_the_larger_snapshot(self):
-        smaller = dict(SPEC, id="short", max_items=1)
-        settings = config.Settings("", news_sources=(SPEC, smaller))
+    def test_duplicate_boards_share_the_full_snapshot(self):
+        duplicate = dict(SPEC, id="second")
+        settings = config.Settings("", news_sources=(SPEC, duplicate))
         with patch.object(feeds, "_request_bytes", return_value=PAGE):
             batch = service.collect(settings=settings, slot=self.slot, now=self.slot.end)
         self.assertEqual([len(s["trending"]["items"]) for s in batch["statuses"]], [3, 3])

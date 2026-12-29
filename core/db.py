@@ -109,7 +109,7 @@ def init() -> None:
 
 
 def _store_boards(db, statuses):
-    # Several configured sources can point at one URL with different item limits.
+    # Several subscriptions may point at the same board URL.
     # Among successful snapshots in this batch retain the most complete one.
     best = {}
     for status in statuses:

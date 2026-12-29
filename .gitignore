@@ -14,3 +14,7 @@ config.local.json
 *.db
 *.db-*
 notify.local.json
+
+# Generated reading pages and live snapshots
+/index.html
+/feishu-preview.html

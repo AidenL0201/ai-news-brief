@@ -9,7 +9,7 @@ header,footer,.line,nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 header{background:#123337;color:white;padding:16px max(5%,(100% - 1040px)/2)}
 header b{font-size:18px;margin-right:auto}
 a{color:inherit;text-decoration:none}
-button,input,select,textarea{font:inherit;border:1px solid #cddad9;border-radius:8px;padding:9px 13px;color:inherit;background:white}
+button,input,select{font:inherit;border:1px solid #cddad9;border-radius:8px;padding:9px 13px;color:inherit;background:white}
 button{cursor:pointer;font-weight:600;white-space:nowrap}
 button:hover,a:hover{opacity:.78}
 button:disabled{opacity:.5;cursor:wait}
@@ -25,7 +25,7 @@ p,small{color:#617675;font-size:14px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:18px}
 article{border-top:1px solid #e0e8e7;margin-top:20px;padding:18px 0 4px}
 label{display:block;font-size:14px;font-weight:500;overflow-wrap:anywhere}
-input:not([type=checkbox]),select,textarea{display:block;width:100%;margin-top:5px;outline-color:#098265;font-size:15px}
+input:not([type=checkbox]),select{display:block;width:100%;margin-top:5px;outline-color:#098265;font-size:15px}
 input:read-only:not([type=checkbox]){background:#f4f7f7}
 input[type=checkbox]{accent-color:#08765e;width:17px;height:17px;vertical-align:middle;margin:0 7px 2px 0}
 .wide{grid-column:1/-1}
@@ -35,7 +35,6 @@ footer{position:sticky;bottom:0;background:#f4f7f7;padding:16px 0 20px}
 output{flex:1;font-size:14px;color:#08765e;overflow-wrap:anywhere}
 .error{color:#af392c}
 #save{background:#08765e;color:white;border:0;padding:11px 24px}
-textarea{resize:vertical;min-height:88px}
 #source_pool article{padding:10px 0;margin-top:0}
 #source_pool article strong{overflow-wrap:anywhere;flex:1}
 #source_pool article .grid{margin:12px 0 10px}
@@ -48,12 +47,12 @@ textarea{resize:vertical;min-height:88px}
 #source_pool .line small{font-size:13px}
 #source_pool .remove{margin:0}
 #source_pool .edit{border:0;background:#eef6f4;color:#08765e;padding:5px 10px}
-#source_pool .options{grid-template-columns:repeat(4,minmax(0,1fr))}
+#source_pool .options{grid-template-columns:repeat(3,minmax(0,1fr))}
 #source_pool .options .wide{grid-column:span 2}
+#source_pool .options [data-board].wide{grid-column:auto}
 #source_pool .options .address{grid-column:1/-1}
 #builtin-sources{margin:12px 0}
 #builtin-sources select{max-width:100%;width:auto}
-#preview-result .review{color:#08765e;font-size:13px;font-weight:600}
 #preview-controls{align-items:flex-end}
 #preview-start{background:#08765e;color:white;border-color:#08765e}
 #preview-result h3,#preview-result p{margin:0 0 6px;overflow-wrap:anywhere}
@@ -70,7 +69,6 @@ textarea{resize:vertical;min-height:88px}
 <h1>后台配置</h1>
 <nav aria-label="配置分类">
 <button data-key="source_pool">新闻池</button>
-<button data-key="selection">简报模式</button>
 <button data-key="model">模型服务</button>
 <button data-key="notifications">通知渠道</button>
 <button data-key="schedule">定时任务</button>
@@ -79,11 +77,7 @@ textarea{resize:vertical;min-height:88px}
 <form autocomplete="off">
 <section id="source_pool" hidden>
 <div class="line"><h2>新闻池</h2><label><input type="checkbox" name="enabled">启用采集</label></div>
-<div class="grid">
-<label>精选模式每批上限<input type="number" min="1" max="500" name="max_candidates" required></label>
-<label>精选模式单渠道默认上限<input type="number" min="1" max="50" name="default_max_items" required></label>
-</div>
-<p>渠道全收录会忽略批次和单源数量上限，线索也会刊登。仅精选模式使用这些上限。切换模式或变更渠道后请重新采集，历史批次只包含当时已入池的内容。</p>
+<p>按渠道收录截稿窗口内的全部动态。多个来源指向同一链接时合并署名，GitHub 热榜单独展示。</p>
 <div class="line"><h2 id="sources-count">采集渠道</h2><a class="trend-link" href="/reader#trending">查看热榜 ↗</a><button type="button" class="add-board add">＋ GitHub 热榜</button><button class="add add-source" type="button">＋ 添加渠道</button></div>
 <div id="builtin-sources" class="line" hidden>
 <select id="builtin-choice" aria-label="未添加的内置来源"></select>
@@ -92,25 +86,9 @@ textarea{resize:vertical;min-height:88px}
 </div>
 <div class="rows"></div>
 </section>
-<section id="selection" hidden>
-<h2>简报模式</h2>
-<label>默认成稿方式<select name="mode" id="issue-mode"><option value="channels">渠道全收录</option><option value="curated">AI 精选</option></select></label>
-<p>渠道全收录按来源分栏，保留短帖、线索和同仓库多版本。模型只整理中文，不评分、不选稿。按链接去重，沿用截稿窗口。可在<a href="/dashboard" style="color:#08765e">任务面板</a>重新采集。</p>
-<div class="grid" id="curated-controls" hidden>
-<label>期望最低条数<input type="number" min="1" max="15" name="min_items" required></label>
-<label>目标条数（优先达到）<input type="number" min="1" max="15" name="target_items" required></label>
-<label>日报条数上限<input type="number" min="1" max="15" name="max_items" required></label>
-<label>初审最低分（默认 7，填 0 关闭）<input type="number" min="0" max="10" name="min_score" required></label>
-<small class="wide">开启后，每 40 条候选最多增加一次初审调用。实际影响 4 分、新增事实 3 分、证据 3 分。同一事件只保留一条。证据不足或低于门槛的内容不会用于补足条数。可在“测试生成”查看明细。</small>
-<label class="wide">重点关注（每行一项）<textarea rows="4" name="interests"></textarea></label>
-<label class="wide">尽量避开（每行一项）<textarea rows="3" name="avoid"></textarea></label>
-<label class="wide">同等证据下的来源优先顺序（逗号分隔）<input name="prefer_tiers"></label>
-<small class="wide">official 官方 · release 版本发布 · priority_x 关注账号 · curated_x X 精选 · analysis 媒体 · custom 自定义</small>
-</div>
-</section>
 <section id="model" hidden>
 <h2>模型服务</h2>
-<p>使用兼容 OpenAI 的接口。填写基础地址，服务将自动拼接 /chat/completions。</p>
+<p>模型负责中文标题、摘要和导读。未配置时保留原文。使用兼容 OpenAI 的接口。填写基础地址，服务将自动拼接 /chat/completions。</p>
 <div class="grid">
 <label class="wide">基础地址<input type="url" name="base_url" required></label>
 <label>模型名称<input name="model" required></label>
@@ -163,12 +141,11 @@ textarea{resize:vertical;min-height:88px}
 <label class="wide">来源名称<input name="name" required></label>
 <label class="address">订阅地址<input name="url" type="url" placeholder="RSS/Atom 地址或 https://x.com/账号" required></label>
 <label>渠道类型<select name="kind"><option value="">自动识别</option><option value="rss">RSS / Atom</option><option value="release">Atom 版本发布</option><option value="github">GitHub Releases API</option><option value="github_trending">GitHub 热榜</option><option value="x">公开 X 账号</option><option value="json">JSON 研究源</option><option value="json_x">Follow Builders</option></select></label>
-<label>来源分层<select name="tier"><option value="custom">自定义</option><option value="official">官方</option><option value="release">版本发布</option><option value="analysis">研究与分析</option><option value="priority_x">关注账号</option><option value="curated_x">X 精选</option><option value="discovery">线索</option></select></label>
-<label>优先级（0–100）<input type="number" name="priority" min="0" max="100" placeholder="50"></label>
-<label><span class="limit">精选单源上限</span><input type="number" name="max_items" min="1" max="50" placeholder="使用默认值"></label>
+<label>来源类别<select name="tier"><option value="custom">自定义</option><option value="official">官方</option><option value="release">版本发布</option><option value="analysis">研究与分析</option><option value="priority_x">关注账号</option><option value="aggregated_x">X 聚合</option><option value="discovery">线索</option></select></label>
+<label>渠道顺序（数值越大越靠前）<input type="number" name="priority" min="0" max="100" placeholder="50"></label>
 <label data-board class="wide" hidden>榜单周期<select name="since"><option value="daily">日榜</option><option value="weekly">周榜</option><option value="monthly">月榜</option></select></label>
 <label data-board class="wide" hidden>编程语言（留空为全部）<input name="language" maxlength="60" placeholder="如 python、typescript、c++"></label>
-<small data-board class="board-help" hidden>按 GitHub 原榜顺序全量展示。热榜与新闻分开，热榜项目不会进入 AI 新闻选题。保存后可在<a class="trend-link" href="/dashboard">任务面板</a>单独刷新榜单。</small>
+<small data-board class="board-help" hidden>按 GitHub 原榜顺序全量展示。热榜在独立页面展示。保存后可在<a class="trend-link" href="/dashboard">任务面板</a>单独刷新榜单。</small>
 </template>
 <template id="channel">
 <label>渠道类型<select name="type"><option value="feishu">飞书</option><option value="dingtalk">钉钉</option><option value="wecom">企业微信</option><option value="slack">Slack</option><option value="discord">Discord</option><option value="webhook">通用 Webhook</option></select></label>
@@ -176,7 +153,7 @@ textarea{resize:vertical;min-height:88px}
 <label data-sign>签名密钥（可选）<input name="secret" type="password" autocomplete="new-password"></label>
 <label><input name="clear_webhook" type="checkbox">清除 Webhook</label>
 <label data-sign><input name="clear_secret" type="checkbox">清除签名密钥</label>
-<label data-card>飞书卡片<select name="template"><option value="headlines">标题速览（默认展开前三个渠道）</option><option value="focus">按渠道折叠 / 精选要闻</option><option value="full">完整简报</option></select></label>
+<label data-card>飞书卡片<select name="template"><option value="headlines">标题速览（默认展开前三个渠道）</option><option value="focus">按渠道阅读</option><option value="full">完整简报</option></select></label>
 <label data-card>公开阅读页地址（可选）<input name="reader_url" type="url" placeholder="https://news.example.org/reader"></label>
 <label><input name="include_trending" type="checkbox">附带 GitHub 热榜</label>
 </template>
@@ -199,7 +176,6 @@ async function request(path,body){
 function fill(node,values){
   for(const field of node.querySelectorAll('[name]')){
     if(field.type==='checkbox') field.checked=!!values[field.name]
-    else if(Array.isArray(values[field.name])) field.value=values[field.name].join(field.name==="prefer_tiers"?", ":"\n")
     else if(field.type==='password'){
       field.value=''
       field.placeholder=values[field.name==='api_key'?'has_key':'has_'+field.name]?'已配置，留空保留':'尚未配置'
@@ -261,21 +237,8 @@ function renderPreview(data){
     previewElement(list,'li',parts.join(' · '))
   }
   result.append(details)
-  const screening=data.screening
-  if(screening?.mode==='channels')previewElement(result,'p','渠道全收录 · '+screening.channels+' 个渠道 · 中文整理 '+screening.edited+' 条 · 原文回退 '+screening.fallback+' 条')
-  else if(screening?.discovery)previewElement(result,'p','仅供查阅的线索 '+screening.discovery+' 条，未提交模型。')
-  if(screening?.reviews){
-    const audit=document.createElement('details')
-    const sent=screening.reviews.filter(r=>r.decision==='送审').length
-    previewElement(audit,'summary',`初审 ${screening.eligible} 条 · 门槛 ${screening.min_score} 分 · 送审 ${sent} 条`)
-    for(const r of screening.reviews){
-      const row=previewElement(audit,'article','')
-      previewElement(row,'strong',`#${r.candidate_id} · ${r.source} · ${r.title}`)
-      previewElement(row,'p',`${r.decision} · ${r.score}/10 · 影响 ${r.impact} · 新增 ${r.novelty} · 证据 ${r.evidence}`).className='review'
-      previewElement(row,'p',r.reason)
-    }
-    result.append(audit)
-  }
+  const editing=data.editing
+  if(editing)previewElement(result,'p',editing.channels+' 个渠道 · 中文整理 '+editing.edited+' 条 · 原文摘录 '+editing.fallback+' 条')
   if(!data.issue)return
   if(data.issue.note)previewElement(result,'p',data.issue.note)
   let lastChannel=''
@@ -310,7 +273,7 @@ $('#preview-start').onclick=async()=>{
     const data=await request('preview',{edition:edition.value})
     renderPreview(data)
     if(data.error)throw Error(data.error)
-    status.textContent=`采集 ${data.collected} 条 · ${data.issue.layout==='channels'?'按渠道收录':'送审 '+data.candidates+' 条 · 生成'} ${data.issue.items.length} 条`
+    status.textContent=`采集 ${data.collected} 条 · 按渠道收录 ${data.issue.items.length} 条`
   }catch(err){
     status.classList.add('error')
     status.textContent=err.message
@@ -341,7 +304,6 @@ function addRow(values,existing){
     function updateBoard(){
       const board=kind.value==='github_trending'
       for(const field of grid.querySelectorAll('[data-board]'))field.hidden=!board
-      node.querySelector('.limit').textContent=board?'兼容字段（不截断）':'精选单源上限'
       if(board){
         if(!url.readOnly)originalURL=url.value
         const slug=language.value.trim().toLowerCase().replaceAll(' ','-')
@@ -349,7 +311,7 @@ function addRow(values,existing){
         details.textContent=since.selectedOptions[0].textContent+' · '+(slug||'全部语言')+' · 全量项目'
       }else{
         if(url.readOnly)url.value=originalURL
-        details.textContent=tier.selectedOptions[0]?.textContent+' · 优先级 '+(field('priority').value||50)
+        details.textContent=tier.selectedOptions[0]?.textContent+' · 顺序 '+(field('priority').value||50)
       }
       url.readOnly=board
     }
@@ -357,11 +319,10 @@ function addRow(values,existing){
     kind.onchange=()=>{
       if(kind.value==='github_trending'){
         if(!field('name').value)field('name').value='GitHub 热榜'
-        if(!field('max_items').value)field('max_items').value='10'
       }
       updateBoard()
     }
-    for(const input of [language,since,field('max_items'),field('priority'),tier])input.oninput=updateBoard
+    for(const input of [language,since,field('priority'),tier])input.oninput=updateBoard
     updateBoard()
     line.insertBefore(details,remove)
     line.insertBefore(edit,remove)
@@ -396,14 +357,14 @@ function newBoard(){
   const ids=new Set(Array.from(document.querySelectorAll('#source_pool article [name=id]'),f=>f.value.toLowerCase()))
   let id='github-trending',n=2
   while(ids.has(id))id='github-trending-'+n++
-  addRow({id,name:'GitHub 热榜',kind:'github_trending',tier:'release',priority:90,max_items:10,enabled:true,since:'daily',language:''},false)
+  addRow({id,name:'GitHub 热榜',kind:'github_trending',tier:'release',priority:90,enabled:true,since:'daily',language:''},false)
 }
 function render(){
   dirty=false
   for(const tab of document.querySelectorAll('nav button')) tab.classList.toggle('active',tab.dataset.key===key)
   for(const section of form.querySelectorAll('section')){
     section.hidden=section.id!==key
-    for(const f of section.querySelectorAll('input,select,textarea')) f.disabled=section.hidden
+    for(const f of section.querySelectorAll('input,select')) f.disabled=section.hidden
     if(section.hidden) for(const f of section.querySelectorAll('[type=password]')) f.value=''
   }
   $('#config-actions').hidden=key==='preview'
@@ -422,11 +383,6 @@ function render(){
     $('#legacy').hidden=!state.legacy
   }else{
     fill(section,state[key])
-    if(key==='selection'){
-      const mode=$('#issue-mode')
-      mode.onchange=()=>{$('#curated-controls').hidden=mode.value==='channels'}
-      mode.onchange()
-    }
     $('#env').textContent=state.model.env_key?'环境变量已设置，清除后将使用环境变量。':''
   }
   saveButton.disabled=false
@@ -446,11 +402,6 @@ form.onsubmit=async e=>{
   const value=Array.isArray(state[key])?Array.from(section.querySelectorAll('article'),read):read(section)
   if(key==='source_pool'){
     value.sources=Array.from(section.querySelectorAll('article'),read)
-  }
-  if(key==='selection'){
-    for(const k of ['interests','avoid','prefer_tiers']){
-      value[k]=value[k].split(k==='prefer_tiers'?/[,，]/:/\n/).map(x=>x.trim()).filter(Boolean)
-    }
   }
   if(key==='notifications'&&state.legacy&&!confirm('确认停止使用旧版飞书配置，并切换到本页渠道？'))return
   busy=true

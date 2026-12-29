@@ -18,7 +18,6 @@ class ConfigAndSyncTests(unittest.TestCase):
         self.assertEqual(len(defaults), len({row["url"] for row in defaults}))
         for row in defaults:
             config.source_options({}, row)
-        self.assertEqual(config.parse_settings(example).selection_min_score, 7)
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -46,21 +45,14 @@ class ConfigAndSyncTests(unittest.TestCase):
             "api_key": "x",
             "source_pool": {
                 "enabled": True,
-                "max_candidates": 23,
-                "default_max_items": 5,
                 "sources": [{"id": "pool", "name": "池内来源", "url": "https://example.org/pool.xml", "enabled": True},
                             {"id": "off", "name": "停用来源", "url": "https://example.org/off.xml", "enabled": False}],
             },
-            "selection": {"min_items": 2, "max_items": 7},
             "news_sources": [{"id": "legacy", "name": "旧来源", "url": "https://example.org/legacy.xml", "enabled": True}],
         }
         self.config_path.write_text(json.dumps(cfg), encoding="utf-8")
         settings = config.parse_settings(cfg)
         self.assertTrue(settings.source_pool_enabled)
-        self.assertEqual(settings.source_pool_max_candidates, 23)
-        self.assertEqual(settings.source_pool_default_max_items, 5)
-        self.assertEqual(settings.selection_min_items, 2)
-        self.assertEqual(settings.selection_max_items, 7)
         self.assertEqual([x["id"] for x in settings.news_sources], ["pool"])
         self.assertEqual([x["id"] for x in config.source_configs(self.root)], ["pool", "off"])
         result = config.add_news_source({"id": "new", "name": "新来源", "url": "https://example.org/new.xml"}, self.root)
@@ -75,7 +67,7 @@ class ConfigAndSyncTests(unittest.TestCase):
     def test_source_pool_batch_round_trip(self):
         from core.editions import Schedule
         slot = Schedule(config.Settings("key")).slot(date(2026, 1, 2), "morning")
-        entries = [{"title": "池内候选", "url": "https://example.org/a",
+        entries = [{"title": "池内动态", "url": "https://example.org/a",
                     "published_at": slot.end.isoformat(), "summary": "事实",
                     "source_id": "pool", "source_name": "池", "source_tier": "official"}]
         statuses = [{"id": "pool", "name": "池", "url": "https://example.org/feed",

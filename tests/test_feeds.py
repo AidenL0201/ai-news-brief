@@ -34,26 +34,24 @@ class FeedTests(unittest.TestCase):
         start = datetime.fromisoformat("2026-12-25T07:30:00+08:00")
         end = datetime.fromisoformat("2026-12-25T18:30:00+08:00")
         with patch.object(feeds, "_request_bytes", side_effect=responses.__getitem__):
-            batch = feeds.collect_pool(sources, start, end, limit=3)
-            short = feeds.collect_pool(sources, start, end, limit=2)
-        self.assertEqual(short["entries"], batch["entries"][:2])
+            batch = feeds.collect_pool(sources, start, end)
         self.assertEqual([x["count"] for x in batch["statuses"]], [1, 0, 2])
-        self.assertTrue(batch["entries"][-1]["discovery_only"])
+        self.assertEqual([x["url"] for x in batch["entries"] if x["discovery_only"]], ["https://example.org/3"])
         original = next(row for row in batch["entries"] if row["url"] == link)
         self.assertEqual(original["summary"], "Details")
         self.assertEqual(original["title"], "Original")
         self.assertEqual(original["published_at"], "2026-12-25T16:00:00+08:00")
         self.assertEqual(original["also_seen_in"], ["HN", "Media"])
 
-    def test_bare_release_cannot_crowd_out_documented_change(self):
+    def test_bare_release_and_documented_change_both_present(self):
         rows = [dict(name=f"v{n}", html_url=f"https://github.com/x/a/releases/tag/v{n}",
                      published_at=f"2026-12-25T0{n}:00:00Z", body=body)
                 for n, body in [(2, "Release v2"), (1, "Adds a model")]]
-        source = dict(url="https://api.github.com/repos/x/a/releases", max_items=1)
+        source = dict(url="https://api.github.com/repos/x/a/releases")
         with patch.object(feeds, "_request_bytes", return_value=json.dumps(rows).encode()):
             batch = feeds.collect_pool([source], datetime.fromisoformat("2026-12-25T07:30:00+08:00"),
                                        datetime.fromisoformat("2026-12-25T17:30:00+08:00"))
-        self.assertEqual([r["title"] for r in batch["entries"]], ["v1"])
+        self.assertEqual([r["title"] for r in batch["entries"]], ["v2", "v1"])
 
     def test_featured_today_does_not_refresh_an_old_paper(self):
         old = dict(id="2612.11111", title="Research", publishedAt="2026-12-22T20:00:00Z")
@@ -149,7 +147,7 @@ class FeedTests(unittest.TestCase):
         with patch.object(feeds, "_request_bytes", return_value=json.dumps(data).encode()) as fetch:
             batch = feeds.collect_pool([atom, api], datetime.fromisoformat("2026-12-28T07:30:00+08:00"),
                                        datetime.fromisoformat("2026-12-29T07:30:00+08:00"))
-        fetch.assert_called_once_with(api)
+        fetch.assert_called_once_with(api + "?per_page=100&page=1")
         self.assertEqual(len(batch["entries"]), 1)
         row = batch["entries"][0]
         self.assertEqual(row["published_at"], "2026-12-29T05:49:10+08:00")
@@ -253,13 +251,13 @@ class FeedTests(unittest.TestCase):
 
         with patch.object(feeds, "urlopen", return_value=Response()):
             rows = feeds.fetch_entries(
-                [{"id": "follow-builders-x", "name": "Follow Builders X精选",
-                  "url": feeds.FOLLOW_BUILDERS_X_FEED, "kind": "json_x", "tier": "curated_x"}],
+                [{"id": "follow-builders-x", "name": "Follow Builders · X",
+                  "url": feeds.FOLLOW_BUILDERS_X_FEED, "kind": "json_x", "tier": "aggregated_x"}],
                 datetime.fromisoformat("2026-12-25T07:30:00+08:00"),
                 datetime.fromisoformat("2026-12-26T07:30:00+08:00"),
             )
         self.assertEqual(rows[0]["url"], "https://x.com/thsottiaux/status/2136595292728484104")
-        self.assertEqual(rows[0]["source_tier"], "curated_x")
+        self.assertEqual(rows[0]["source_tier"], "aggregated_x")
 
     def test_follow_builders_uses_latest_tweet_for_staleness(self):
         payload = {
@@ -331,7 +329,7 @@ class FeedTests(unittest.TestCase):
                 + article("2137718503365054966", "2026-12-28T23:04:48Z", "wrong time"))
         with patch.object(feeds, "_fetch_x_entries", side_effect=feeds.HTTPError("x", 429, "", {}, None)), \
              patch.object(feeds, "_request_bytes", side_effect=[json.dumps(snapshot).encode(), html.encode()]):
-            result = feeds.collect_pool(["https://x.com/thsottiaux"], begin, end, limit=None)
+            result = feeds.collect_pool(["https://x.com/thsottiaux"], begin, end)
         report, = result["statuses"]
         self.assertEqual(report["warning"], "feed_older_than_window_end")
         self.assertEqual(report["archive_recovered"], 1)

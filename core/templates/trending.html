@@ -106,7 +106,7 @@ const githubBoard=(()=>{
     get('notice').hidden=!message
     get('notice').textContent=message
     get('empty').hidden=!!items.length||!!board?.failed
-    get('empty').textContent=!board?'暂未启用 GitHub 热榜。':board.fetched_at?'该筛选条件下暂无上榜项目。':
+    get('empty').textContent=!board?'暂未启用 GitHub 热榜。':board.fetched_at?'该榜单暂无项目。':
       compact?'点击「仅刷新热榜」获取排名，或随新闻池一起采集。':'暂无榜单快照，可先查看 GitHub 原榜。'
     list.replaceChildren(...(compact&&!expanded?items.slice(0,3):items).map(item=>row(item,board.since)))
     more.hidden=!compact||items.length<=3

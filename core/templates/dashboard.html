@@ -13,7 +13,7 @@ a{color:#086b57}
 summary{cursor:pointer;color:#086b57}
 </style>
 <h1>AI 前沿简报服务</h1><p><a href="/admin">管理信息源、模型、通知和定时任务 →</a> · <a href="/admin#preview">按当前时间测试生成</a></p>
-<div class=grid><div class=card><b>当前期号</b><div id=date></div></div><div class=card><b>模型</b><div id=model></div></div><div class=card><b>调度</b><div id=schedule></div></div><div class=card><b>通知</b><div id=notify></div></div></div><p><button onclick="collect()">只采集新闻池</button><button onclick="selectPool()">从当前池生成草稿</button><button onclick="run('/api/generate')">重新采集并生成</button><button onclick="run('/api/publish')">重新采集、生成并发布</button><a href="/reader" style="margin-left:10px">阅读归档</a></p><pre id=out></pre>
+<div class=grid><div class=card><b>当前期号</b><div id=date></div></div><div class=card><b>模型</b><div id=model></div></div><div class=card><b>调度</b><div id=schedule></div></div><div class=card><b>通知</b><div id=notify></div></div></div><p><button onclick="collect()">只采集新闻池</button><button onclick="composePool()">从当前池生成草稿</button><button onclick="run('/api/generate')">重新采集并生成</button><button onclick="run('/api/publish')">重新采集、生成并发布</button><a href="/reader" style="margin-left:10px">阅读归档</a></p><pre id=out></pre>
 __TRENDING_VIEW__
 <h2>当前新闻池</h2><div id=pool class=card>正在加载…</div>
 <h2>最近任务</h2><div id=jobs></div>
@@ -60,7 +60,7 @@ async function loadPool(){
   box.innerHTML=''
   const head=document.createElement('p')
   head.className='muted'
-  head.textContent='批次 #'+batch.id+' · '+batch.status+' · '+batch.entry_count+' 条候选 · '+batch.collected_at+
+  head.textContent='批次 #'+batch.id+' · '+batch.status+' · '+batch.entry_count+' 条动态 · '+batch.collected_at+
     (bad.length?' · '+bad.length+' 个渠道异常':'')
   box.append(head)
   for(const item of batch.entries){
@@ -122,14 +122,14 @@ async function load(){
 }
 async function collect(){
   const buttons=document.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);show('out','采集中…')
-  try{const result=await get('/api/pool/collect',{method:'POST',headers:{'X-Ainews-Admin':'1','Content-Type':'application/json'},body:'{}'});show('out','批次 #'+result.id+' · '+result.status+' · 共 '+result.entry_count+' 条候选');await load()}
+  try{const result=await get('/api/pool/collect',{method:'POST',headers:{'X-Ainews-Admin':'1','Content-Type':'application/json'},body:'{}'});show('out','批次 #'+result.id+' · '+result.status+' · 共 '+result.entry_count+' 条动态');await load()}
   catch(err){show('out',err.message)}finally{buttons.forEach(b=>b.disabled=false)}
 }
-async function selectPool(){
+async function composePool(){
   const current=await get('/api/pool')
   if(!current.batch){show('out','本期还没有新闻池，请先采集');return}
   const buttons=document.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);show('out','正在整理现有新闻池…')
-  try{const result=await get('/api/pool/select',{method:'POST',headers:{'X-Ainews-Admin':'1','Content-Type':'application/json'},body:JSON.stringify({batch_id:current.batch.id})});show('out',JSON.stringify(result,(key,value)=>key==='source_status'?undefined:value,2));await load()}
+  try{const result=await get('/api/pool/compose',{method:'POST',headers:{'X-Ainews-Admin':'1','Content-Type':'application/json'},body:JSON.stringify({batch_id:current.batch.id})});show('out',JSON.stringify(result,(key,value)=>key==='source_status'?undefined:value,2));await load()}
   catch(err){show('out',err.message)}finally{buttons.forEach(b=>b.disabled=false)}
 }
 async function run(path){

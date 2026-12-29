@@ -13,14 +13,12 @@ from test_notify import BOARD
 
 class ChannelTests(unittest.TestCase):
     def setUp(self):
-        self.settings = config.parse_settings({"api_key": "test", "selection": {"min_score": 10, "max_items": 1}})
+        self.settings = config.Settings("test")
         self.slot = Schedule(self.settings).slot(date(2026, 12, 29), "morning")
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(db, "DB_PATH", self.root / "news.db"))
         db.init()
         self.enterContext(patch.object(channels.llm, "chat_json", side_effect=RuntimeError("unavailable")))
-        self.enterContext(patch.object(service.screening, "screen", side_effect=AssertionError))
-        self.enterContext(patch.object(service, "_select", side_effect=AssertionError))
 
     def row(self, i, **attrs):
         return dict(dict(title="相同标题", source_name="更新", source_id="example", source_kind="release",
@@ -28,20 +26,18 @@ class ChannelTests(unittest.TestCase):
                          url=f"https://github.com/x/y/releases/tag/b{i}", prerelease=True), **attrs)
 
     def issue(self, entries):
-        issue, count = service._edit(dict(entries=entries, status="collected"), self.slot, self.settings)
-        self.assertEqual(len(issue["items"]), count)
+        issue, editing = service._edit(dict(entries=entries, status="collected"), self.slot, self.settings)
+        self.assertEqual(len(issue["items"]), editing["included"])
         return issue
 
-    def test_default_bypasses_quotas_keeps_discovery_and_merges_only_normalized_links(self):
-        self.assertEqual(self.settings.selection_mode, "channels")
-        self.assertEqual(config.Settings("").selection_mode, "channels")
+    def test_keeps_every_distinct_link_including_title_only_posts(self):
         with patch.object(feeds, "_fetch_source", return_value=([self.row(i) for i in range(125)], {})):
-            result = feeds.collect_pool([dict(url="https://example.org/rss", max_items=1)],
-                                        self.slot.start, self.slot.end, limit=None)
+            result = feeds.collect_pool([dict(url="https://example.org/rss")],
+                                        self.slot.start, self.slot.end)
         self.assertEqual(len(result["entries"]), 125)
         with patch.object(feeds, "collect_pool") as collect:
             service._collect_entries(self.slot, self.settings)
-        self.assertIsNone(collect.call_args.kwargs["limit"])
+        collect.assert_called_once_with(self.settings.active_sources(), self.slot.start, self.slot.end)
         lead = self.row(130, title="只有标题", summary="", source_tier="discovery", source_name="媒体")
         issue = self.issue([*result["entries"], lead, dict(lead, url=lead["url"]+"?utm_medium=feed")])
         self.assertEqual(len(issue["items"]), 126)
@@ -320,16 +316,18 @@ class ChannelTests(unittest.TestCase):
                 patch.object(notify, "deliver", return_value={"status": "sent"}) as send:
             trial = service.preview_now("morning", settings=settings, now=self.slot.end)
             self.assertEqual(len(trial["issue"]["items"]), 90)
+            self.assertEqual(trial["editing"], dict(included=90, channels=1, edited=0, fallback=90))
             self.assertEqual(db.recent_jobs(), [])
             send.assert_not_called()
             result = service.scheduled_once(self.slot.due)
             self.assertEqual(result["issue"], trial["issue"])
+            self.assertEqual(result["editing"], trial["editing"])
             self.assertIsNone(service.scheduled_once(self.slot.due))
             send.assert_called_once()
 
     def test_x_text_is_not_given_an_inferred_real_name(self):
         row = self.row(1, handle="levie", source_kind="json_x", source_name="X 合集",
-                       source_tier="curated_x", summary="I think agent tooling changes fast.")
+                       source_tier="aggregated_x", summary="I think agent tooling changes fast.")
         prompt = next(channels._batches([(1, row)]))[0]
         self.assertNotIn("handle", prompt)
         self.assertNotIn("source_name", prompt)
@@ -340,8 +338,7 @@ class ChannelTests(unittest.TestCase):
         releases = [dict(sample, html_url=f"https://github.com/a/b/releases/tag/v{i}") for i in range(101)]
         with patch.object(feeds, "_request_bytes", side_effect=[json.dumps(part).encode()
                           for part in (releases[:100], releases[100:])]) as fetch:
-            entries = feeds._github("https://api.github.com/repos/a/b/releases", self.slot.start, self.slot.end,
-                                    paginate=True)
+            entries = feeds._github("https://api.github.com/repos/a/b/releases", self.slot.start, self.slot.end)
         self.assertEqual(fetch.call_count, 2)
         self.assertEqual(len(entries), 101)
         self.assertIn("新增备份", entries[0]["summary"])

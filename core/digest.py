@@ -76,8 +76,8 @@ def validate(obj: dict) -> dict:
         raise ValueError("期号应为 YYYY-MM-DD")
     rows = obj.get("items")
     channels = obj.get("layout") == "channels"
-    if not isinstance(rows, list) or (not channels and len(rows) > 15):
-        raise ValueError("items 应为至多 15 条的数组")
+    if not isinstance(rows, list):
+        raise ValueError("items 应为数组")
     edition = obj.get("edition", "morning")
     issue = {"date": str(day), "items": []}
     if channels:
@@ -142,14 +142,12 @@ def load_issues() -> list[dict]:
     return sorted(issues, key=issue_key, reverse=True)
 
 
-def recent(day: date, issues: list[dict], edition="morning", *, include_summary=False):
+def recent(day: date, issues: list[dict], edition="morning"):
     key = issue_key({"date": str(day), "edition": edition})
     for old in issues:
         if issue_key(old) != key and abs((day - date.fromisoformat(old["date"])).days) <= LOOKBACK:
             for item in old["items"]:
                 entry = {"date": issue_key(old), "title": item["title"], "url": item["url"]}
-                if include_summary:
-                    entry["summary"] = item["summary"][:160]
                 yield entry
 
 
@@ -387,14 +385,14 @@ def feishu_command(action: str, day: date | None, edition=None, *, include_trend
 def main():
     parser = argparse.ArgumentParser(description="每日 AI 前沿简报")
     commands = parser.add_subparsers(dest="action", required=True)
-    info = commands.add_parser("brief", help="获取最近一期截稿窗口、分类和历史去重记录")
+    info = commands.add_parser("brief", help="获取最近一期截稿窗口、分类和近期标题")
     info.add_argument("--date", type=date.fromisoformat, help="指定期号 YYYY-MM-DD")
     commands.add_parser("trending", help="仅刷新 GitHub 热榜及离线阅读页")
     commands.add_parser("collect", help="只采集当期新闻池，不调用模型")
     pool = commands.add_parser("pool", help="查看当期新闻池及最近批次")
     pool.add_argument("--batch", type=int)
-    select = commands.add_parser("select", help="从指定新闻池生成草稿，不重新采集或发布")
-    select.add_argument("--batch", type=int, required=True)
+    compose = commands.add_parser("compose", aliases=["select"], help="按渠道整理整批新闻，生成草稿")
+    compose.add_argument("--batch", type=int, required=True)
     submit = commands.add_parser("publish", help="校验并发布一份 JSON 草稿")
     submit.add_argument("draft", type=Path)
     commands.add_parser("rebuild", help="从原稿恢复 Markdown 日报和阅读页")
@@ -435,13 +433,13 @@ def main():
         write_reader(load_issues(), result["boards"])
         output = {"boards": [dict(url=b["url"], count=len(b["items"]), fetched_at=b["fetched_at"])
                              for b in result["boards"]], "errors": result["errors"], "index": str(ROOT / "index.html")}
-    elif args.action in {"collect", "pool", "select"}:
+    elif args.action in {"collect", "pool", "compose", "select"}:
         from . import service
         db.init()
         if args.action == "collect":
             output = service.collect(now=now)
-        elif args.action == "select":
-            output = service.select_batch(args.batch, now=now)
+        elif args.action in {"compose", "select"}:
+            output = service.compose_batch(args.batch, now=now)
         else:
             batches = db.recent_source_pools()
             key = Schedule(config.load_settings()).latest(now).key

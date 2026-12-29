@@ -1,4 +1,4 @@
-"""Fetch bounded, tiered RSS, Atom, JSON and public X entries."""
+"""Fetch RSS, Atom, JSON and public X entries for an edition."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -121,10 +121,6 @@ def _source_spec(source) -> dict:
         spec["priority"] = int(spec.get("priority", 50))
     except (TypeError, ValueError):
         spec["priority"] = 50
-    try:
-        spec["max_items"] = max(1, int(spec.get("max_items", 12)))
-    except (TypeError, ValueError):
-        spec["max_items"] = 12
     return spec
 
 
@@ -376,10 +372,10 @@ def _safe_error(exc: Exception) -> str:
     return type(exc).__name__
 
 
-def _github(url, since, until, *, paginate=False):
+def _github(url, since, until):
     releases = []
     seen = set()
-    paged = paginate and re.fullmatch(r"https://api.github.com/repos/[\w.-]+/[\w.-]+/releases", url)
+    paged = re.fullmatch(r"https://api.github.com/repos/[\w.-]+/[\w.-]+/releases", url)
     page = 1
     while True:
         target = f"{url}?per_page=100&page={page}" if paged else url
@@ -436,55 +432,7 @@ def fetch_board(spec):
     return report
 
 
-def _trending_releases(spec, releases_for):
-    report = fetch_board(spec)
-    if not report["ok"]:
-        return [], report
-    board = report["trending"]
-    rows, failures = [], {}
-    checks = [(item, releases_for(f"https://api.github.com/repos/{item['repo']}/releases"))
-              for item in board["items"]]
-    for item, future in checks:
-        repo = item["repo"]
-        try:
-            releases = future.result()
-        except _FETCH_ERRORS as exc:
-            failures[repo] = _safe_error(exc)
-            continue
-        for release in releases:
-            try:
-                link = release["url"]
-                url_key(link)
-                if not link.casefold().startswith(f"https://github.com/{repo}/releases/tag/".casefold()):
-                    raise ValueError
-            except (ValueError, TypeError, AttributeError):
-                failures[repo] = "invalid_links"
-                continue
-            # Copy the release because another channel may track the same repository.
-            info = dict(repo=repo, rank=item["rank"], since=board["since"],
-                        language=board["language"], stars_period=item["stars_period"])
-            rows.append(dict(release, title=f"{repo} · {release['title']}", trending=info))
-    if failures:
-        report.update(upstream_errors=len(failures), release_errors=failures)
-    return rows, report
-
-
-def _ordered(rows, watched):
-    """Give each author a first pass before filling spare slots with more posts."""
-    seen = {}
-    def rank(row):
-        handle = row.get("handle", "").lower()
-        count = seen.get(handle, 0)
-        seen[handle] = count + 1
-        return count, handle not in watched
-
-    rows.sort(key=lambda r: (r["published_at"], r["url"]), reverse=True)
-    if any("handle" in row for row in rows):
-        rows.sort(key=rank)
-    return rows
-
-
-def _fetch_source(spec, since, until, watched, releases_for):
+def _fetch_source(spec, since, until, releases_for):
     url, kind = spec["url"], _kind(spec)
     meta = {}
     if urlsplit(url).scheme not in {"https", "http"}:
@@ -508,7 +456,7 @@ def _fetch_source(spec, since, until, watched, releases_for):
                 rows = []
                 meta["snapshot_error"] = _safe_error(fallback_error)
         if tibo:
-            # The daily curated snapshot can be several hours behind even
+            # The daily feed snapshot can be several hours behind even
             # when it contains a valid post. Union the timelines by permalink.
             try:
                 extra = _tibo_archive(since, until)
@@ -559,59 +507,55 @@ def _fetch_source(spec, since, until, watched, releases_for):
         valid.setdefault(key, row)
     if rows and not valid:
         raise FeedError("invalid_links")
-    ordered = _ordered(list(valid.values()), watched)
+    ordered = sorted(valid.values(), key=lambda row: (row["published_at"], row["url"]), reverse=True)
     meta["matched"] = len(ordered)
     return _annotate(ordered, spec), meta
 
 
-def fetch_entries(sources, since: datetime, until: datetime, limit: int | None = 80, *, statuses=None) -> list[dict]:
+def fetch_entries(sources, since: datetime, until: datetime, *, statuses=None) -> list[dict]:
     """Collect independently. Callers may supply a per-run list for diagnostics."""
     specs = [_source_spec(s) for s in sources if not isinstance(s, dict) or s.get("enabled", True)]
     specs.sort(key=lambda spec: -spec["priority"])
     watched = {urlsplit(s["url"]).path.strip("/").lower(): s for s in specs if _kind(s) == "x"}
     groups = []
     reports = []
-    # Share a bounded set of release requests across fixed sources and overlapping boards.
+    # Share a release request when an API source and its Atom mirror overlap.
     pending = {}
     lock = Lock()
     with ThreadPoolExecutor(max_workers=3) as github, ThreadPoolExecutor(max_workers=6) as pool:
         def releases_for(url):
             with lock:
                 if url not in pending:
-                    pending[url] = github.submit(_github, url, since, until, paginate=limit is None)
+                    pending[url] = github.submit(_github, url, since, until)
                 return pending[url]
 
-        futures = [pool.submit(_fetch_source, s, since, until, watched, releases_for) for s in specs]
+        futures = [pool.submit(_fetch_source, s, since, until, releases_for) for s in specs]
         for spec, future in zip(specs, futures):
             report = dict(id=spec["id"], name=spec["name"], kind=_kind(spec), count=0)
             try:
                 found, meta = future.result()
                 report.update(meta)
                 report.setdefault("ok", True)
-                groups.append((spec, report, found))
+                groups.append((report, found))
             except _FETCH_ERRORS as exc:
                 report.update(ok=False, error=_safe_error(exc))
             reports.append(report)
 
-    entries = _allocate(groups, watched, limit)
-    if limit is not None:
-        for row in entries:
-            if row["source_kind"] in ("github", "release"):
-                row["summary"] = row.get("summary", "")[:800]
+    entries = _merge_links(groups, watched)
     if statuses is not None:
         statuses.extend(reports)
     return entries
 
 
-def _allocate(groups, watched, limit):
-    """Resolve duplicate URLs before allocating slots. Never inherit a repost's timestamp."""
+def _merge_links(groups, watched):
+    """Keep one complete record per distinct URL, including its original timestamp."""
     primary, mentions = {}, {}
 
     def quality(row):
         return (not row["discovery_only"], row["source_tier"] in {"official", "release"},
                 row["source_priority"], len(row.get("summary", "")))
 
-    for _, _, rows in groups:
+    for _, rows in groups:
         for row in rows:
             row["discovery_only"] = discovery_only(row)
             account = watched.get(row.get("handle", "").lower())
@@ -623,37 +567,21 @@ def _allocate(groups, watched, limit):
             if key not in primary or quality(row) > quality(primary[key]):
                 primary[key] = row
 
-    # Exhaust eligible news before using any spare capacity for discovery links.
-    news, leads = [], []
-    for spec, report, rows in groups:
-        selected = [r for r in rows if primary[url_key(r["url"])] is r]
-        for lead, queue in ((False, news), (True, leads)):
-            eligible = [r for r in selected if r["discovery_only"] == lead]
-            if eligible:
-                queue.append((spec, report, iter(eligible)))
     entries = []
-    for queue in (news, leads):
-        while limit is None or len(entries) < limit:
-            before = len(entries)
-            for spec, report, rows in queue:
-                if limit is not None and report["count"] >= spec["max_items"]:
-                    continue
-                row = next(rows, None)
-                if row is None:
-                    continue
-                others = [name for name in dict.fromkeys(mentions[url_key(row["url"])]) if name != row["source_name"]]
-                if others:
-                    row["also_seen_in"] = others
-                entries.append(row)
-                report["count"] += 1
-                if len(entries) == limit:
-                    break
-            if before == len(entries):
-                break
+    for report, rows in groups:
+        for row in rows:
+            key = url_key(row["url"])
+            if primary[key] is not row:
+                continue
+            others = [name for name in dict.fromkeys(mentions[key]) if name != row["source_name"]]
+            if others:
+                row["also_seen_in"] = others
+            entries.append(row)
+            report["count"] += 1
     return entries
 
 
-def collect_pool(sources, since: datetime, until: datetime, limit: int | None = 80) -> dict:
+def collect_pool(sources, since: datetime, until: datetime) -> dict:
     statuses = []
-    entries = fetch_entries(sources, since, until, limit=limit, statuses=statuses)
+    entries = fetch_entries(sources, since, until, statuses=statuses)
     return {"entries": entries, "statuses": statuses}

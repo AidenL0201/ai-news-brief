@@ -96,14 +96,10 @@ def view(root):
                    has_key=bool(settings.api_key), env_key=bool(os.getenv("AI_NEWS_API_KEY"))),
         news_sources=[dict(id=s.get("id") or f"rss-{i}", name=s.get("name") or s["url"],
                            url=s["url"], enabled=config._as_bool(s.get("enabled"), True),
-                           **{key: s[key] for key in ("kind", "tier", "priority", "max_items", "since", "language") if key in s})
+                           **{key: s[key] for key in ("kind", "tier", "priority", "since", "language") if key in s})
                       for i, s in enumerate(sources, 1)],
         builtin_sources=config.DEFAULT_NEWS_SOURCES,
-        source_pool=dict(enabled=settings.source_pool_enabled,
-                         max_candidates=settings.source_pool_max_candidates,
-                         default_max_items=settings.source_pool_default_max_items),
-        selection=settings.selection(),
-        legacy=channels is None and (root / "feishu.local.json").exists(),
+        source_pool=dict(enabled=settings.source_pool_enabled),
         notifications=[dict(id=c["id"], type=c["type"], enabled=c.get("enabled", False),
                             include_trending=c.get("include_trending", False),
                             reader_url=c.get("reader_url", "") if c["type"] == "feishu" else "",
@@ -214,13 +210,6 @@ def _save_sources(cfg, rows):
     cfg.setdefault("source_pool", {})["sources"] = sources
 
 
-def _integer(row, key, upper):
-    value = row.get(key)
-    if type(value) is not int or not 1 <= value <= upper:
-        raise Invalid(f"{key} 须为 1–{upper} 的整数")
-    return value
-
-
 def save(root, data):
     with _lock:
         cfg = config.read_config(root)
@@ -245,34 +234,9 @@ def save(root, data):
         elif section == "source_pool":
             if type(row.get("enabled")) is not bool:
                 raise Invalid("请检查新闻池开关")
-            pool = cfg.setdefault("source_pool", {})
-            pool.update(enabled=row["enabled"], max_candidates=_integer(row, "max_candidates", 500),
-                        default_max_items=_integer(row, "default_max_items", 50))
+            cfg["source_pool"] = dict(enabled=row["enabled"], sources=config.all_sources(cfg))
             if "sources" in row:
                 _save_sources(cfg, row["sources"])
-        elif section == "selection":
-            low, target, high = (_integer(row, "min_items", 15),
-                                 _integer(row, "target_items", 15),
-                                 _integer(row, "max_items", 15))
-            if not low <= target <= high:
-                raise Invalid("最低条数、目标条数和日报上限必须按顺序设置")
-            selection = cfg.setdefault("selection", {})
-            if "mode" in row:
-                if row["mode"] not in ("channels", "curated"):
-                    raise Invalid("请选择有效的简报模式")
-                selection["mode"] = row["mode"]
-            selection.update(min_items=low, target_items=target, max_items=high)
-            if "min_score" in row:
-                try:
-                    selection["min_score"] = config.minimum_score(row["min_score"])
-                except ValueError as exc:
-                    raise Invalid(str(exc)) from None
-            for key in ("prefer_tiers", "interests", "avoid"):
-                if key in row:
-                    try:
-                        selection[key] = config.selection_list(row[key], key)
-                    except ValueError as exc:
-                        raise Invalid(str(exc)) from None
         elif section == "notifications":
             _channels(cfg, row)
         elif section == "schedule":

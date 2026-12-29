@@ -8,8 +8,6 @@
   "auth_token": "",
   "source_pool": {
     "enabled": true,
-    "max_candidates": 80,
-    "default_max_items": 12,
     "sources": [
       {
         "id": "openai",
@@ -18,7 +16,6 @@
         "kind": "rss",
         "tier": "official",
         "priority": 100,
-        "max_items": 8,
         "enabled": true
       },
       {
@@ -28,7 +25,6 @@
         "kind": "rss",
         "tier": "official",
         "priority": 100,
-        "max_items": 8,
         "enabled": true
       },
       {
@@ -38,7 +34,6 @@
         "kind": "rss",
         "tier": "official",
         "priority": 90,
-        "max_items": 6,
         "enabled": true
       },
       {
@@ -48,7 +43,6 @@
         "kind": "rss",
         "tier": "official",
         "priority": 95,
-        "max_items": 8,
         "enabled": true
       },
       {
@@ -58,7 +52,6 @@
         "kind": "json",
         "tier": "analysis",
         "priority": 85,
-        "max_items": 8,
         "enabled": true
       },
       {
@@ -68,7 +61,6 @@
         "kind": "rss",
         "tier": "analysis",
         "priority": 70,
-        "max_items": 4,
         "enabled": true
       },
       {
@@ -78,7 +70,6 @@
         "kind": "rss",
         "tier": "analysis",
         "priority": 70,
-        "max_items": 4,
         "enabled": true
       },
       {
@@ -88,7 +79,6 @@
         "kind": "rss",
         "tier": "analysis",
         "priority": 65,
-        "max_items": 3,
         "enabled": true
       },
       {
@@ -98,7 +88,6 @@
         "kind": "rss",
         "tier": "analysis",
         "priority": 65,
-        "max_items": 3,
         "enabled": true
       },
       {
@@ -110,7 +99,6 @@
         "language": "",
         "tier": "release",
         "priority": 90,
-        "max_items": 10,
         "enabled": true
       },
       {
@@ -120,7 +108,6 @@
         "kind": "rss",
         "tier": "official",
         "priority": 90,
-        "max_items": 6,
         "enabled": true
       },
       {
@@ -130,7 +117,6 @@
         "kind": "rss",
         "tier": "official",
         "priority": 85,
-        "max_items": 6,
         "enabled": true
       },
       {
@@ -140,7 +126,6 @@
         "kind": "rss",
         "tier": "official",
         "priority": 80,
-        "max_items": 5,
         "enabled": true
       },
       {
@@ -150,7 +135,6 @@
         "kind": "rss",
         "tier": "official",
         "priority": 80,
-        "max_items": 5,
         "enabled": true
       },
       {
@@ -160,7 +144,6 @@
         "kind": "github",
         "tier": "release",
         "priority": 95,
-        "max_items": 5,
         "enabled": true
       },
       {
@@ -170,7 +153,6 @@
         "kind": "github",
         "tier": "release",
         "priority": 95,
-        "max_items": 5,
         "enabled": true
       },
       {
@@ -180,7 +162,6 @@
         "kind": "github",
         "tier": "release",
         "priority": 90,
-        "max_items": 5,
         "enabled": true
       },
       {
@@ -190,7 +171,6 @@
         "kind": "github",
         "tier": "release",
         "priority": 90,
-        "max_items": 5,
         "enabled": true
       },
       {
@@ -200,7 +180,6 @@
         "kind": "github",
         "tier": "release",
         "priority": 90,
-        "max_items": 5,
         "enabled": true
       },
       {
@@ -210,7 +189,6 @@
         "kind": "github",
         "tier": "release",
         "priority": 80,
-        "max_items": 4,
         "enabled": true
       },
       {
@@ -220,7 +198,6 @@
         "kind": "github",
         "tier": "release",
         "priority": 80,
-        "max_items": 4,
         "enabled": true
       },
       {
@@ -230,7 +207,6 @@
         "kind": "github",
         "tier": "release",
         "priority": 80,
-        "max_items": 4,
         "enabled": true
       },
       {
@@ -240,7 +216,6 @@
         "kind": "github",
         "tier": "release",
         "priority": 75,
-        "max_items": 4,
         "enabled": true
       },
       {
@@ -250,7 +225,6 @@
         "kind": "github",
         "tier": "release",
         "priority": 85,
-        "max_items": 3,
         "enabled": true
       },
       {
@@ -260,7 +234,6 @@
         "kind": "github",
         "tier": "release",
         "priority": 80,
-        "max_items": 3,
         "enabled": true
       },
       {
@@ -270,7 +243,6 @@
         "kind": "github",
         "tier": "release",
         "priority": 90,
-        "max_items": 3,
         "enabled": true
       },
       {
@@ -280,7 +252,6 @@
         "kind": "github",
         "tier": "release",
         "priority": 80,
-        "max_items": 3,
         "enabled": true
       },
       {
@@ -290,7 +261,6 @@
         "kind": "github",
         "tier": "release",
         "priority": 80,
-        "max_items": 3,
         "enabled": true
       },
       {
@@ -300,7 +270,6 @@
         "kind": "rss",
         "tier": "analysis",
         "priority": 60,
-        "max_items": 3,
         "enabled": true
       },
       {
@@ -310,7 +279,6 @@
         "kind": "rss",
         "tier": "discovery",
         "priority": 60,
-        "max_items": 3,
         "enabled": true
       },
       {
@@ -320,7 +288,6 @@
         "kind": "rss",
         "tier": "discovery",
         "priority": 50,
-        "max_items": 3,
         "enabled": true
       },
       {
@@ -330,7 +297,6 @@
         "kind": "rss",
         "tier": "analysis",
         "priority": 55,
-        "max_items": 4,
         "enabled": true
       },
       {
@@ -340,7 +306,6 @@
         "kind": "rss",
         "tier": "analysis",
         "priority": 50,
-        "max_items": 4,
         "enabled": true
       },
       {
@@ -350,17 +315,15 @@
         "kind": "rss",
         "tier": "discovery",
         "priority": 45,
-        "max_items": 5,
         "enabled": true
       },
       {
         "id": "follow-builders-x",
-        "name": "Follow Builders X精选",
+        "name": "Follow Builders · X",
         "url": "https://raw.githubusercontent.com/zarazhangrui/follow-builders/main/feed-x.json",
         "kind": "json_x",
-        "tier": "curated_x",
+        "tier": "aggregated_x",
         "priority": 70,
-        "max_items": 18,
         "enabled": true
       },
       {
@@ -370,35 +333,8 @@
         "kind": "x",
         "tier": "priority_x",
         "priority": 100,
-        "max_items": 6,
         "enabled": true
       }
-    ]
-  },
-  "selection": {
-    "mode": "channels",
-    "min_score": 7,
-    "min_items": 1,
-    "target_items": 8,
-    "max_items": 15,
-    "prefer_tiers": [
-      "official",
-      "release",
-      "priority_x",
-      "curated_x",
-      "analysis",
-      "custom"
-    ],
-    "interests": [
-      "Codex 和 AI 编程",
-      "智能体与开发工具",
-      "模型新能力和实际用法",
-      "产品上线、价格和使用额度"
-    ],
-    "avoid": [
-      "日常闲聊和营销预告",
-      "无实质变化的版本更新",
-      "无产品进展的投融资消息"
     ]
   },
   "notifications": [

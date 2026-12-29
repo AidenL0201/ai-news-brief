@@ -14,9 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = ROOT / "config.json"
 DEFAULT_NEWS_SOURCES = tuple(json.loads(Path(__file__).with_name("sources.json").read_text(encoding="utf-8")))
 SOURCE_KINDS = ("rss", "release", "github", trending.KIND, "json", "json_x", "x")
-TIERS = ("official", "release", "priority_x", "curated_x", "analysis", "custom")
-INTERESTS = ("Codex 和 AI 编程", "智能体与开发工具", "模型新能力和实际用法", "产品上线、价格和使用额度")
-AVOID = ("日常闲聊和营销预告", "无实质变化的版本更新", "无产品进展的投融资消息")
+TIERS = ("official", "release", "priority_x", "aggregated_x", "analysis", "custom")
 
 
 @dataclass(frozen=True)
@@ -39,22 +37,6 @@ class Settings:
     schedule_timezone: str = "Asia/Shanghai"
     schedule_publish: bool = True
     source_pool_enabled: bool = True
-    source_pool_max_candidates: int = 80
-    source_pool_default_max_items: int = 12
-    selection_min_items: int = 1
-    selection_target_items: int = 8
-    selection_max_items: int = 15
-    selection_prefer_tiers: tuple[str, ...] = TIERS
-    selection_interests: tuple[str, ...] = INTERESTS
-    selection_avoid: tuple[str, ...] = AVOID
-    selection_min_score: int = 7
-    selection_mode: str = "channels"
-
-    def selection(self):
-        return dict(mode=self.selection_mode, min_items=self.selection_min_items, target_items=self.selection_target_items,
-                    max_items=self.selection_max_items, min_score=self.selection_min_score,
-                    prefer_tiers=list(self.selection_prefer_tiers), interests=list(self.selection_interests),
-                    avoid=list(self.selection_avoid))
 
     def active_sources(self):
         if self.sources_explicit or self.news_sources:
@@ -82,14 +64,6 @@ def load_settings() -> Settings:
     return parse_settings(_read_config())
 
 
-def _bounded_int(value, default: int, low: int, high: int) -> int:
-    try:
-        value = int(value)
-    except (TypeError, ValueError):
-        return default
-    return max(low, min(high, value))
-
-
 def _fallback_sources(urls):
     if urls:
         return tuple(dict(id=f"rss-{i}", name=urlsplit(url).hostname or f"RSS {i}", url=url, enabled=True)
@@ -106,7 +80,12 @@ def _source_items(raw_sources):
     for i, source in enumerate(raw_sources, 1):
         if not isinstance(source, dict) or not isinstance(source.get("url"), str) or not source["url"].strip():
             raise ValueError(f"第 {i} 个来源缺少地址")
-        item = trending.normalize(source) if trending.is_board(source) else dict(source)
+        item = {key: source[key] for key in ("url", "id", "name", "enabled", "priority", "kind", "tier",
+                                              "since", "language") if key in source}
+        if trending.is_board(item):
+            item = trending.normalize(item)
+        elif item.get("kind") == "json_x" and item.get("tier") not in (*TIERS, "discovery"):
+            item["tier"] = "aggregated_x"
         item["enabled"] = _as_bool(item.get("enabled"), True)
         item["id"] = str(item.get("id") or f"rss-{i}")
         item["name"] = str(item.get("name") or urlsplit(item["url"]).hostname or item["id"])
@@ -126,22 +105,6 @@ def _configured_sources(cfg):
     return None
 
 
-def selection_list(values, key):
-    if (not isinstance(values, (list, tuple)) or len(values) > 40 or
-            any(not isinstance(v, str) or not 1 <= len(v.strip()) <= 120 for v in values)):
-        raise ValueError("选题偏好须为最多 40 项的文字列表，每项 1–120 字")
-    cleaned = tuple(dict.fromkeys(v.strip() for v in values))
-    if key == "prefer_tiers" and not set(cleaned).issubset(TIERS):
-        raise ValueError("来源分层无效")
-    return cleaned
-
-
-def minimum_score(value):
-    if type(value) is not int or not 0 <= value <= 10:
-        raise ValueError("最低评分须为 0–10 的整数")
-    return value
-
-
 def parse_settings(cfg: dict) -> Settings:
     api_key = str(cfg.get("api_key") or os.getenv("AI_NEWS_API_KEY") or "").strip()
     base_url = str(cfg.get("base_url") or os.getenv("AI_NEWS_BASE_URL") or Settings.base_url).rstrip("/")
@@ -154,15 +117,6 @@ def parse_settings(cfg: dict) -> Settings:
         rss_urls = tuple(x.strip() for x in rss.splitlines() if x.strip())
     else:
         rss_urls = tuple(str(x).strip() for x in rss if str(x).strip())
-    selection = cfg.get("selection") if isinstance(cfg.get("selection"), dict) else {}
-    mode = selection.get("mode", Settings.selection_mode)
-    if mode not in ("channels", "curated"):
-        raise ValueError("简报模式须为 channels 或 curated")
-    selection_min_items = _bounded_int(selection.get("min_items", 1), 1, 1, 15)
-    selection_max_items = _bounded_int(selection.get("max_items", 15), 15, 1, 15)
-    selection_max_items = max(selection_min_items, selection_max_items)
-    selection_target_items = _bounded_int(selection.get("target_items", 8), 8,
-                                          selection_min_items, selection_max_items)
     schedule = cfg.get("schedule") if isinstance(cfg.get("schedule"), dict) else {}
     return Settings(
         api_key=api_key,
@@ -183,18 +137,7 @@ def parse_settings(cfg: dict) -> Settings:
         schedule_timezone=str(schedule.get("timezone") or os.getenv("AI_NEWS_SCHEDULE_TIMEZONE", "Asia/Shanghai")),
         schedule_publish=_as_bool(schedule.get("publish", True), True),
         source_pool_enabled=_as_bool(raw_pool.get("enabled", True), True),
-        source_pool_max_candidates=_bounded_int(raw_pool.get("max_candidates", 80), 80, 1, 500),
-        source_pool_default_max_items=_bounded_int(raw_pool.get("default_max_items", 12), 12, 1, 50),
-        selection_min_items=selection_min_items,
-        selection_mode=mode,
-        selection_target_items=selection_target_items,
-        selection_max_items=selection_max_items,
-        selection_min_score=minimum_score(selection.get("min_score", Settings.selection_min_score)),
-        selection_prefer_tiers=selection_list(selection.get("prefer_tiers", TIERS), "prefer_tiers"),
-        selection_interests=selection_list(selection.get("interests", INTERESTS), "interests"),
-        selection_avoid=selection_list(selection.get("avoid", AVOID), "avoid"),
     )
-
 
 
 def read_config(root: Path | None = None) -> dict:
@@ -242,16 +185,14 @@ def source_options(item: dict, source: dict):
     else:
         item.pop("since", None)
         item.pop("language", None)
-    for key, low, high in (("priority", 0, 100), ("max_items", 1, 50)):
-        if key not in source:
-            continue
-        value = source[key]
-        if value in ("", None):
-            item.pop(key, None)
-        elif type(value) is not int or not low <= value <= high:
-            raise ValueError(f"{key} 须为 {low}–{high} 的整数")
+    if "priority" in source:
+        priority = source["priority"]
+        if priority in ("", None):
+            item.pop("priority", None)
+        elif type(priority) is not int or not 0 <= priority <= 100:
+            raise ValueError("priority 须为 0–100 的整数")
         else:
-            item[key] = value
+            item["priority"] = priority
 
 
 def add_news_source(source: dict, root: Path | None = None) -> dict:
