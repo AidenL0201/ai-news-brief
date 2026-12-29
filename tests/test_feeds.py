@@ -110,7 +110,7 @@ class FeedTests(unittest.TestCase):
             )
         self.assertEqual(statuses[0]["warning"], "feed_older_than_window_end")
 
-    def test_release_atom_uses_updated_as_release_time(self):
+    def test_release_atom_updated_only_is_a_lead_on_api_limit(self):
         xml = b'''<feed xmlns="http://www.w3.org/2005/Atom"><entry>
           <title>release</title>
           <link rel="alternate" href="https://github.com/example/project/releases/tag/v1.0.0" />
@@ -124,13 +124,40 @@ class FeedTests(unittest.TestCase):
                 return False
             def read(self):
                 return xml
-        with patch.object(feeds, "urlopen", return_value=Response()):
+        statuses = []
+        with patch.object(feeds, "urlopen", return_value=Response()), \
+                patch.object(feeds, "_github", side_effect=feeds.HTTPError("https://api.github.com", 429, "", {}, None)):
             rows = feeds.fetch_entries(
                 [{"url": "https://github.com/example/project/releases.atom", "kind": "release"}],
                 datetime.fromisoformat("2026-12-27T07:30:00+08:00"),
                 datetime.fromisoformat("2026-12-28T07:30:00+08:00"),
+                statuses=statuses,
             )
         self.assertEqual(rows[0]["published_at"], "2026-12-28T04:29:53+08:00")
+        self.assertTrue(feeds.discovery_only(rows[0]))
+        self.assertEqual(statuses[0]["upstream_error"], "rate_limited")
+        self.assertEqual(statuses[0]["fallback"], "github-atom-discovery")
+
+    def test_github_atom_checks_publication_and_prerelease_instead_of_asset_edit(self):
+        atom = "https://github.com/org/project/releases.atom"
+        api = "https://api.github.com/repos/org/project/releases"
+        link = "https://github.com/org/project/releases/tag/"
+        data = [dict(name="v2", html_url=link+"v2", published_at="2026-12-28T21:49:10Z",
+                     prerelease=True, body="Adds a model"),
+                dict(name="v1", html_url=link+"v1", published_at="2026-12-25T01:00:00Z",
+                     updated_at="2026-12-28T21:55:00Z", body="Older release")]
+        with patch.object(feeds, "_request_bytes", return_value=json.dumps(data).encode()) as fetch:
+            batch = feeds.collect_pool([atom, api], datetime.fromisoformat("2026-12-28T07:30:00+08:00"),
+                                       datetime.fromisoformat("2026-12-29T07:30:00+08:00"))
+        fetch.assert_called_once_with(api)
+        self.assertEqual(len(batch["entries"]), 1)
+        row = batch["entries"][0]
+        self.assertEqual(row["published_at"], "2026-12-29T05:49:10+08:00")
+        self.assertTrue(row["prerelease"])
+        self.assertFalse(feeds.discovery_only(row))
+        old = dict(row, source_kind="release")
+        del old["prerelease"]
+        self.assertTrue(feeds.discovery_only(old))
 
     def test_rss_updated_without_published_is_not_a_candidate(self):
         xml = b'''<feed xmlns="http://www.w3.org/2005/Atom"><entry>

@@ -190,7 +190,7 @@ def _fallback_item(candidates, history, limit):
 
 def _select(candidates, history, slot, settings, *, supplement=None):
     policy = settings.selection()
-    rules = SYSTEM_PROMPT + "\n" + REPOSITORY_POLICY
+    rules = SYSTEM_PROMPT + "\n" + REPOSITORY_POLICY + "\n如 prerelease 为 true，标题或事实句必须标明预发布，不能称为正式上线。"
     if supplement is not None:
         policy.update(min_items=0, target_items=supplement, max_items=supplement)
         rules += "\n" + RECOVERY_PROMPT

@@ -95,6 +95,9 @@ def discovery_only(row):
     if kind not in {"github", "release"}:
         # A short X post uses its first line as the synthetic title.
         return kind in {"rss", "json"} and title_key(body) == title_key(row["title"])
+    # Saved GitHub Atom entries from older versions lack verified release metadata.
+    if kind == "release" and "prerelease" not in row and urlsplit(row["url"]).hostname == "github.com":
+        return True
     if re.search(r"\bnightly\b", row["title"], re.IGNORECASE):
         return True
     title = title_key(row["title"])
@@ -193,8 +196,9 @@ def _fetch_xml_entries(url: str, since: datetime, until: datetime, *, use_update
         link = (link_node.attrib.get("href") if link_node is not None else None) or _text(link_node)
         fields = {n.tag.rsplit("}", 1)[-1]: _text(n) for n in item}
         stamp = _date(fields.get("published") or fields.get("pubDate") or fields.get("date"))
-        if not stamp and use_updated:
-            # GitHub's release Atom feed exposes the release timestamp as updated.
+        updated_only = not stamp and use_updated
+        if updated_only:
+            # Keep a time for discovery, never treat an edit as the release time.
             stamp = _date(fields.get("updated"))
         if not stamp:
             # A modification alone does not establish a first publication date
@@ -204,7 +208,7 @@ def _fetch_xml_entries(url: str, since: datetime, until: datetime, *, use_update
         if title and link and stamp and since < stamp <= until:
             summary = max((_summary(fields.get(key, "")) for key in ("description", "summary", "content", "encoded")),
                           key=len)
-            rows.append({"title": title, "url": link,
+            rows.append({"title": title, "url": link, "discovery_only": updated_only,
                          "published_at": stamp.astimezone(CN).isoformat(timespec="seconds"),
                          "summary": summary, "feed": url})
     meta = {"matched": len(rows)}
@@ -470,7 +474,19 @@ def _fetch_source(spec, since, until, watched, releases_for):
     elif kind == "github":
         rows = releases_for(url).result()
     elif kind in {"rss", "release"}:
-        rows, meta = _fetch_xml_entries(url, since, until, use_updated=kind == "release")
+        repo = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)/releases\.atom", url, re.ASCII)
+        if repo:
+            # GitHub Atom's updated may change when assets are added after publication.
+            api = f"https://api.github.com/repos/{repo[1]}/releases"
+            try:
+                rows = releases_for(api).result()
+            except _FETCH_ERRORS as exc:
+                rows, meta = _fetch_xml_entries(url, since, until, use_updated=True)
+                for row in rows:
+                    row["discovery_only"] = True
+                meta.update(upstream_error=_safe_error(exc), fallback="github-atom-discovery")
+        else:
+            rows, meta = _fetch_xml_entries(url, since, until, use_updated=kind == "release")
     else:
         raise FeedError("unsupported_kind")
     valid = {}
