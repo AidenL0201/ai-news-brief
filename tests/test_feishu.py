@@ -60,7 +60,7 @@ class FeishuTests(unittest.TestCase):
         self.assertFalse(self.marker.exists())
 
     def test_send_only_after_success_and_only_once(self):
-        self.enable()
+        self.enable(template="focus")
         def verify_archive(*args):
             self.assertTrue(news.issue_path(self.day, "daily").is_file())
             self.assertTrue((self.root / "index.html").is_file())
@@ -143,7 +143,7 @@ class FeishuTests(unittest.TestCase):
         with patch.object(feishu.notification_trending, "load_boards", return_value=[BOARD]):
             result = self.publish()
             preview = news.feishu_command("preview", self.day, include_trending=True)
-        self.assertEqual(result["template"], "focus")
+        self.assertEqual(result["template"], "headlines")
         self.assertIn(b"https://github.com/org/tool", self.http.request.call_args.args[2])
         page = Path(preview["preview"]).read_text(encoding="utf-8")
         self.assertEqual(page.count("https://github.com/org/tool"), 3)

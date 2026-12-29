@@ -409,7 +409,7 @@
       "include_trending": false,
       "webhook": "",
       "secret": "",
-      "template": "focus"
+      "template": "headlines"
     },
     {
       "id": "dingtalk-main",

@@ -17,6 +17,19 @@ def issue_key(issue):
     return str(day) + ("-evening" if edition == "evening" else "")
 
 
+def delivery_key(issue, folder):
+    # One independent claim for a formally reissued edition. Keep the original
+    # claim intact and never include the internal distinction in the card.
+    key = issue_key(issue)
+    if issue.get("_revised"):
+        try:
+            if (folder / f"{key}.state").read_bytes() == b"sent":
+                return key + "-revised"
+        except OSError:
+            pass
+    return key
+
+
 def title(issue):
     prefix = "【测试】" if issue.get("_test_mode") else ""
     return prefix + "AI 前沿" + LABELS[issue.get("edition", "morning")]

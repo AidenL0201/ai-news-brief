@@ -15,7 +15,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from . import db, feishu
 from . import notify, config, notification_trending, trending
 from .editions import CN, DAY, Schedule, issue_key, title, LABELS
-from .feishu_card import prepare_pages, TEMPLATES
+from .feishu_card import DEFAULT_TEMPLATE, prepare_pages, TEMPLATES
 
 ROOT = Path(__file__).resolve().parents[1]
 CUTOFF = time(7, 30)
@@ -242,7 +242,7 @@ def rebuild(issues: list[dict]) -> None:
     write_reader(issues, trending.public_boards(config.load_settings()))
 
 
-def publish(draft: Path, now: datetime) -> dict:
+def publish(draft: Path, now: datetime, *, revised=False) -> dict:
     raw = read_json(draft)
     day = date.fromisoformat(require_text(raw, "date"))
     plan = Schedule(config.load_settings())
@@ -290,7 +290,9 @@ def publish(draft: Path, now: datetime) -> dict:
     if (previous is not None and not replaced_empty) or (key != plan.latest(now).key and (not due or key != due.key)):
         delivery = {"status": "skipped"}
     else:
-        delivery = notify.deliver(ROOT, issue)
+        # Only an explicit operator invocation can mark a fresh archive as a
+        # replacement. Neither draft JSON nor the scheduler controls this flag.
+        delivery = notify.deliver(ROOT, dict(issue, _revised=True) if revised else issue)
     return {"date": issue["date"], "edition": edition, "count": len(issue["items"]), "already_published": bool(previous),
             "daily": str(issue_path(day, "daily", edition)), "index": str(ROOT / "index.html"),
             "feishu": delivery, "notifications": delivery}
@@ -323,7 +325,7 @@ def feishu_command(action: str, day: date | None, edition=None, *, include_trend
     if action == "check":
         config = feishu.settings(ROOT)
         return {"enabled": config["enabled"], "signed": bool(config.get("secret")),
-                "template": config.get("template", "focus") if config["enabled"] else None,
+                "template": config.get("template", DEFAULT_TEMPLATE) if config["enabled"] else None,
                 "network": False}
     issues = load_issues()
     if day is not None and edition is None:

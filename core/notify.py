@@ -14,10 +14,10 @@ import time
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
-from .editions import issue_key, title
+from .editions import delivery_key, title
 from . import feishu, notification_trending
 from .config import read_config
-from .feishu_card import prepare_pages, TEMPLATES
+from .feishu_card import DEFAULT_TEMPLATE, prepare_pages, TEMPLATES
 
 CONFIG = "config.json"
 
@@ -53,7 +53,7 @@ def parse_channels(cfg: dict) -> list[dict] | None:
                 raise ValueError(f"通知渠道 {item['id']} 的 Webhook 必须是 HTTPS")
             if item["type"] == "feishu" and "open.feishu.cn/open-apis/bot/v2/hook/" not in webhook:
                 raise ValueError("飞书 Webhook 地址格式不正确")
-            if item["type"] == "feishu" and item.get("template", "focus") not in TEMPLATES:
+            if item["type"] == "feishu" and item.get("template", DEFAULT_TEMPLATE) not in TEMPLATES:
                 raise ValueError("飞书 template 须为 focus、headlines 或 full")
         result.append(item)
     return result
@@ -182,14 +182,15 @@ def _deliver_one(root: Path, issue: dict, channel: dict, boards, *, test_mode=Fa
         return {"id": channel_id, "type": channel["type"], "status": "failed", "message": "未配置 Webhook"}
     marker = None
     if not test_mode:
-        marker, existing = _claim(root, channel_id, issue_key(issue))
+        key = delivery_key(issue, root / ".notify" / channel_id)
+        marker, existing = _claim(root, channel_id, key)
         if existing:
             return {"id": channel_id, "type": channel["type"], **existing}
     dispatched = False
     try:
         details = {}
         if channel["type"] == "feishu":
-            requested = channel.get("template", "focus")
+            requested = channel.get("template", DEFAULT_TEMPLATE)
             pages, actual = prepare_pages(issue, requested, boards=boards, require_trending=require_trending)
             bodies = [feishu.request_body(page, str(channel.get("secret", ""))) for page in pages]
             dispatched = True

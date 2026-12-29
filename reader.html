@@ -20,14 +20,12 @@ header{padding:30px 0 23px;border-bottom:2px solid var(--ink)}
 h1,h2,h3,p{margin:0}
 h1,.serif,h3{font-family:Georgia,"Songti SC","SimSun",serif}
 h1{font-size:clamp(23px,3vw,34px);line-height:1.15;letter-spacing:.02em}
-.en,.eyebrow,.time,.num{font-family:Consolas,monospace;font-variant-numeric:tabular-nums}
+.en,.eyebrow,.num{font-family:Consolas,monospace;font-variant-numeric:tabular-nums}
 .en,.eyebrow{letter-spacing:.16em;font-size:12px;font-weight:bold}
 .en{color:var(--gray);margin-top:5px}
 .brand svg path:first-child{fill:var(--logo-accent)}
 .brand svg path:nth-child(2){stroke:var(--logo-ink)}
 .brand svg path:nth-child(3){stroke:var(--logo-accent)}
-.time{font-size:14px;letter-spacing:.03em}
-.time strong{color:var(--accent);font-size:19px}
 .eyebrow,.num{color:var(--accent)}
 .small,footer,.meta{font-size:13px;color:var(--gray)}
 footer{margin-top:40px;padding:18px 0 34px;border-top:1px solid var(--rule);flex-wrap:wrap}
@@ -103,7 +101,7 @@ h3{font-size:22px;line-height:1.42}
 @media(max-width:650px){.edition{padding:15px 0 5px}.filters{padding:9px 0 12px}.edition h2{font-size:22px}#note{font-size:14px;margin-top:12px;padding:10px 12px}#results{margin-top:12px}.channel-head{padding:9px 0}.channel article{padding:13px 0}.channel article p{line-height:1.75}}
 @media print{.channels{display:block}.directory,.back{display:none}.channel-head{break-after:avoid}}
 @media(max-width:850px){.topics{grid-template-columns:repeat(2,1fr)}.cover{grid-template-columns:1.2fr 1fr}.intro{padding:28px 0 28px 26px}.lead{grid-template-columns:1fr}}
-@media(max-width:650px){header{padding:22px 0 16px;align-items:flex-start;flex-wrap:wrap}.brand{gap:9px}.brand svg{width:37px}.en{font-size:10px}.time{font-size:12px;text-align:right}.time strong{font-size:16px;display:block}.reader-tools{width:100%;justify-content:space-between;gap:8px;align-items:flex-end}.theme-picker{gap:4px}.theme-picker span{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.theme-picker select{min-width:88px;padding:8px 4px}.cover{grid-template-columns:1fr;margin:20px 0 30px}.cover svg{height:auto;min-height:0;margin-top:-22px}.intro{padding:26px 23px 10px}.intro p{font-size:15px}.topics{column-gap:16px}.topic{padding:15px 0}.topic b{font-size:15px}.topic .num{display:none}footer{gap:5px}.filters input{order:3;flex:1 0 100%}.filters select{max-width:100%;flex:auto;padding:8px 4px}.lead article{padding:18px}}
+@media(max-width:650px){header{padding:22px 0 16px;align-items:flex-start;flex-wrap:wrap}.brand{gap:9px}.brand svg{width:37px}.en{font-size:10px}.theme-picker{gap:4px}.theme-picker span{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.theme-picker select{min-width:88px;padding:8px 4px}.cover{grid-template-columns:1fr;margin:20px 0 30px}.cover svg{height:auto;min-height:0;margin-top:-22px}.intro{padding:26px 23px 10px}.intro p{font-size:15px}.topics{column-gap:16px}.topic{padding:15px 0}.topic b{font-size:15px}.topic .num{display:none}footer{gap:5px}.filters input{order:3;flex:1 0 100%}.filters select{max-width:100%;flex:auto;padding:8px 4px}.lead article{padding:18px}}
 @media(min-width:651px) and (max-width:1100px){.cover svg{mask-image:linear-gradient(to right,transparent,#000 22%)}.intro{padding-right:16px}}
 @media(max-width:650px){.cover svg{margin-top:0}.topic .small{font-size:12px}.filters{display:grid;grid-template-columns:1fr 1fr}.filters select{min-width:0;width:100%}.filters input{order:initial;min-width:0;width:100%}.filters button{padding-inline:6px}.filters input,.filters button{grid-column:span 2}.filters button{background:var(--soft);border:0;color:var(--teal)}}
 @media print{body{background:white}.filters,button,.edition a,footer{display:none}.lead{display:block}article{break-inside:avoid}.lead article{background:white}}
@@ -122,7 +120,6 @@ h3{font-size:22px;line-height:1.42}
   </div>
   <div class="reader-tools">
     <label class="theme-picker" for="theme"><span>主题</span><select id="theme" aria-label="选择主题"><option value="coast">清新</option><option value="dark">深色</option><option value="paper">暖纸</option></select></label>
-    <div class="time">北京时间 <strong id="cutoff"></strong></div>
   </div>
 </header>
 <nav class="views" aria-label="阅读栏目">
@@ -138,7 +135,7 @@ __TRENDING_VIEW__
     <div class="intro">
       <div class="eyebrow">DAILY EDITION</div>
       <h2 class="serif">静候首期简报</h2>
-      <p>每天梳理最新的 AI 新进展，先读最重要的三件事。首期发布后，重新打开本页即可查阅全文和原始来源。</p>
+      <p>每天按渠道梳理 AI 新进展。首期发布后，重新打开本页即可查阅全文和原始来源。</p>
     </div>
     <svg viewBox="0 0 600 330" preserveAspectRatio="xMidYMax slice" role="img" aria-label="晨光从层叠的青绿色山脊间升起">
       <defs>
@@ -193,7 +190,6 @@ async function switchView(){
   const showBoard=location.hash==="#trending";
   byId("brief-view").hidden=showBoard;
   byId("board-view").hidden=!showBoard;
-  document.querySelector(".time").hidden=showBoard||!issues.length;
   byId("stats").hidden=showBoard;
   byId(showBoard?"board-link":"news-link").setAttribute("aria-current","page");
   byId(showBoard?"news-link":"board-link").removeAttribute("aria-current");
@@ -302,9 +298,8 @@ if(!issues.length){
     const rows=(keyword?issues:[issue]).flatMap(d=>d.items).filter(r=>
       (!cat.value||cat.value===r.category)&&[r.title,r.summary,r.impact,r.source,r.category,r.channel,r.original,r.label,r.also].join(" ").toLowerCase().includes(keyword));
     byId("heading").textContent=keyword?"搜索结果":issue.date.replace("-"," 年 ").replace("-"," 月 ")+" 日 · "+edition(issue);
-    const cutoff=issue.through?issue.through.slice(11,16):"07:30";
-    byId("cutoff").textContent=keyword?"全部期次":cutoff;
-    byId("subtitle").textContent=(keyword?"全部 "+issues.length+" 期":issue.through?issue.after.slice(0,16).replace("T"," ")+" 至 "+issue.through.slice(0,16).replace("T"," "):"截至当日 07:30 的 24 小时")+" · "+rows.length+" 条";
+    const scope=keyword?"全部 "+issues.length+" 期":issue.layout==="channels"?new Set(rows.map(r=>r.channel)).size+" 个渠道":"本期";
+    byId("subtitle").textContent=scope+" · "+rows.length+" 条";
     byId("note").hidden=!!keyword||!issue.note;byId("note").textContent=issue.note||"";
     if(!keyword&&issue.layout==="channels"&&rows.length){
       channels(rows);

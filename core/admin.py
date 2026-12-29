@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfoNotFoundError
 
 from . import config, notify
 from .editions import Schedule
+from .feishu_card import DEFAULT_TEMPLATE
 
 ACCOUNT = "admin.secret"
 TTL = 8 * 3600
@@ -105,7 +106,7 @@ def view(root):
         legacy=channels is None and (root / "feishu.local.json").exists(),
         notifications=[dict(id=c["id"], type=c["type"], enabled=c.get("enabled", False),
                             include_trending=c.get("include_trending", False),
-                            template=c.get("template", "focus"), has_secret=bool(c.get("secret")),
+                            template=c.get("template", DEFAULT_TEMPLATE), has_secret=bool(c.get("secret")),
                             has_webhook=bool(c.get("webhook") or c.get("url"))) for c in channels or []],
         schedule=dict(enabled=settings.schedule_enabled, mode=settings.schedule_mode,
                       morning_time=settings.schedule_time, evening_time=settings.schedule_evening_time,
@@ -170,7 +171,7 @@ def _channels(cfg, rows):
         if kind in ("feishu", "dingtalk"):
             _replace(item, row, "secret")
         if kind == "feishu":
-            item["template"] = row.get("template", "focus")
+            item["template"] = row.get("template", DEFAULT_TEMPLATE)
         if item.get("webhook"):
             parsed = check_url(item["webhook"], True)
             if kind == "feishu" and (parsed.hostname != "open.feishu.cn" or

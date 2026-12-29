@@ -63,7 +63,8 @@ class ChannelTests(unittest.TestCase):
                         source_kind="json_x", source_tier="priority_x", also_seen_in=["另一个源"])
         with patch.object(channels.llm, "chat_json", return_value=answer) as chat:
             issue = self.issue([self.row(i) for i in range(3)] + [post])
-        self.assertEqual(chat.call_count, 1)
+        self.assertEqual(chat.call_count, 2)
+        self.assertEqual(chat.call_args.args[0][0]["content"], channels.LEAD_INSTRUCTIONS)
         self.assertEqual(len(issue["items"]), 4)
         head = issue["items"][0]
         self.assertEqual(head["channel"], "Tibo · @thsottiaux")
@@ -74,6 +75,94 @@ class ChannelTests(unittest.TestCase):
         self.assertEqual(head["title"], "保留")
         self.assertNotIn("bad.example", str(issue))
         self.assertIn("3 条未能", issue["note"])
+
+    def test_lead_uses_this_issue_and_rejects_bad_copy_without_losing_stories(self):
+        lead = "桌面端支持离线归档，推理工具也加入了适用于移动设备的低功耗模式。"
+        entries = [self.row(1, source_kind="rss", source_name="桌面", title="桌面端支持离线归档"),
+                   self.row(2, source_kind="rss", source_name="推理", title="推理工具加入低功耗模式")]
+        edits = {"items": [dict(id=i, title=row["title"], summary="移动设备的新功能")
+                           for i, row in enumerate(entries, 1)]}
+        with patch.object(channels.llm, "chat_json", side_effect=[edits, {"lead": lead}]) as chat:
+            issue = self.issue(entries)
+        self.assertEqual(issue["note"], lead)
+        self.assertIn("推理工具加入低功耗模式", chat.call_args.args[0][1]["content"])
+        for bad in (None, {}, {"lead": "<at id=all>" + lead}, {"lead": lead + "提升 300 倍。"},
+                    {"lead": "【测试】" + lead}, {"lead": lead * 10}, RuntimeError()):
+            with patch.object(channels.llm, "chat_json", side_effect=[edits, bad]):
+                fallback = self.issue(entries)
+            self.assertEqual(fallback["note"], "桌面端支持离线归档。推理工具加入低功耗模式。")
+            self.assertEqual(fallback["items"], issue["items"])
+
+    def test_lead_cannot_turn_an_ambiguous_post_into_a_confirmed_reset(self):
+        post = self.row(1, handle="thsottiaux", summary="Something was pressed.",
+                        source_kind="json_x", title="Tibo 分享新动态")
+        issue = self.issue([post])
+        for wording in ("确认额度已经重置", "未确认额度重置"):
+            lead = f"Tibo 称有人按下了某个东西，{wording}，具体细节仍有待说明。"
+            with patch.object(channels.llm, "chat_json", return_value={"lead": lead}):
+                result = channels._lead(issue["items"], self.settings)
+            self.assertEqual(result == lead, wording.startswith("未"))
+
+    def test_default_delivery_opens_first_three_channels_not_first_three_stories(self):
+        issue = self.issue([self.row(i, source_name=f"栏目{i//2}") for i in range(10)])
+        channel = dict(id="test", type="feishu", enabled=True, webhook="https://example.org/fake")
+        with patch.object(notify, "channels", return_value=[channel]), \
+                patch.object(notify.feishu, "post", return_value=(0, "")) as post:
+            result = notify.deliver(self.root, issue)["channels"][0]
+        self.assertEqual(result["template"], "headlines")
+        self.assertFalse(result["test_mode"])
+        card = json.loads(post.call_args.args[1])["card"]
+        self.assertEqual(card["header"]["subtitle"]["content"], issue["date"])
+        self.assertNotIn("【测试】", str(card))
+        lead, *panels = card["body"]["elements"]
+        self.assertIn(issue["note"], lead["content"])
+        self.assertEqual([x["expanded"] for x in panels], [True, True, True, False, False])
+        self.assertNotIn("仅一处更改", str(panels))
+        self.assertTrue(all(len(p["elements"]) == 2 for p in panels))
+
+    def test_operator_revision_keeps_original_claim_and_cannot_repeat(self):
+        (self.root / "reader.html").write_bytes((digest.ROOT / "reader.html").read_bytes())
+        self.enterContext(patch.object(digest, "ROOT", self.root))
+        self.enterContext(patch.object(config, "load_settings", return_value=self.settings))
+        self.enterContext(patch.object(digest.trending, "public_boards", return_value=[]))
+        issue = self.issue([self.row(1)])
+        draft = self.root / "draft.json"
+        digest.write_file(draft, json.dumps(dict(issue, _revised=True)))
+        channel = dict(id="test", type="feishu", enabled=True, webhook="https://example.org/fake")
+        original = self.root / ".notify" / "test" / f"{self.slot.key}.state"
+        original.parent.mkdir(parents=True)
+        original.write_bytes(b"pending")
+        with patch.object(notify, "channels", return_value=[channel]), \
+                patch.object(notify.feishu, "post", return_value=(0, "")) as post:
+            self.assertEqual(notify.deliver(self.root, dict(issue, _revised=True))["status"], "unknown")
+            original.write_bytes(b"sent")
+            self.assertNotIn("_revised", digest.validate(digest.read_json(draft)))
+            result = digest.publish(draft, self.slot.due, revised=True)["notifications"]
+            self.assertEqual(result["status"], "sent")
+            self.assertFalse(result["channels"][0]["test_mode"])
+            self.assertEqual(digest.publish(draft, self.slot.due, revised=True)["notifications"]["status"], "skipped")
+            self.assertEqual(notify.deliver(self.root, dict(issue, _revised=True))["status"], "already_sent")
+            self.assertEqual(notify.deliver(self.root, issue)["status"], "already_sent")
+            post.assert_called_once()
+            self.assertNotIn("【测试】", post.call_args.args[1].decode())
+        self.assertEqual(original.read_bytes(), b"sent")
+        self.assertEqual(original.with_name(f"{self.slot.key}-revised.state").read_bytes(), b"sent")
+
+    def test_paginated_headlines_preserve_channel_order_and_single_lead(self):
+        issue = self.issue([self.row(i, source_name=f"栏目{i//5}") for i in range(30)])
+        issue["note"] = "这里是本期唯一的导读。"
+        with patch.object(feishu_card, "MAX_BYTES", 1550):
+            pages, _ = feishu_card.prepare_pages(issue, "headlines", boards=[BOARD])
+        self.assertGreater(len(pages), 6)
+        self.assertEqual(str(pages).count(issue["note"]), 1)
+        self.assertIn(issue["note"], pages[0]["card"]["body"]["elements"][0]["content"])
+        for page in pages:
+            for block in page["card"]["body"]["elements"]:
+                if block["tag"] == "collapsible_panel":
+                    label = block["header"]["title"]["content"].split(" · ")[0]
+                    self.assertEqual(block["expanded"], label in ("栏目0", "栏目1", "栏目2"))
+        for row in issue["items"]:
+            self.assertEqual(str(pages).count(row["url"] + ")"), 1)
 
     def test_publish_archive_markdown_reader_sync_and_idempotence(self):
         (self.root / "reader.html").write_bytes((digest.ROOT / "reader.html").read_bytes())
@@ -110,7 +199,7 @@ class ChannelTests(unittest.TestCase):
         self.assertIn("org/tool", str(pages[-1]))
         for row in issue["items"]:
             self.assertEqual(str(pages).count(row["url"] + ")"), 1)
-        channel = dict(id="test", type="feishu", enabled=True, webhook="https://example.org/fake")
+        channel = dict(id="test", type="feishu", enabled=True, template="focus", webhook="https://example.org/fake")
         with patch.object(notify, "channels", return_value=[channel]), \
                 patch.object(notify.feishu, "post", side_effect=[(0, ""), (11246, "拒绝")]) as post, \
                 patch.object(notify.feishu.time, "sleep"):

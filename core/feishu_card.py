@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import json
 import re
-from itertools import groupby
+from itertools import groupby, islice
 from urllib.parse import quote
 
 from .editions import title
 from . import notification_trending
 
-TEMPLATES = ("focus", "headlines", "full")
+DEFAULT_TEMPLATE = "headlines"
+TEMPLATES = (DEFAULT_TEMPLATE, "focus", "full")
 MAX_BYTES = 20_000
 # Leave space for the optional timestamp and signature, including JSON punctuation.
 SIGNATURE_BYTES = 100
@@ -88,7 +89,11 @@ def featured_story(i: int, row: dict) -> dict:
     ])
 
 
-def _channel_blocks(rows, template, offset):
+def _first_channels(rows):
+    return tuple(islice((name for name, _ in groupby(rows, key=lambda row: row["channel"])), 3))
+
+
+def _channel_blocks(rows, template, offset, expanded):
     for channel, group in groupby(rows, key=lambda row: row["channel"]):
         stories = []
         for row in group:
@@ -108,29 +113,33 @@ def _channel_blocks(rows, template, offset):
             lines.append(grey(label))
             stories.append(md("\n".join(lines)))
         block = panel(f"{channel} · {len(stories)} 条", stories)
-        block["expanded"] = template != "focus" or channel == "Tibo · @thsottiaux" or len(stories) <= 2
+        if template == "headlines":
+            block["expanded"] = channel in expanded
+        else:
+            block["expanded"] = template == "full" or channel == "Tibo · @thsottiaux" or len(stories) <= 2
         yield block
 
 
-def build(issue: dict, template: str) -> dict:
+def build(issue: dict, template: str, *, expanded=None) -> dict:
     rows = issue["items"]
     count = len(rows)
-    cutoff = issue["through"][11:16] if "through" in issue else "07:30"
-    subtitle = f"{issue['date']}  ·  北京时间 {cutoff} 截稿"
     card = {
         "schema": "2.0",
         "config": {"update_multi": True,
                    "summary": {"content": f"{title(issue)} · {issue['date']} · {count} 条"}},
         "header": {"template": "blue",
-                   "title": plain(title(issue)), "subtitle": plain(subtitle),
+                   "title": plain(title(issue)), "subtitle": plain(issue["date"]),
                    "text_tag_list": [{"tag": "text_tag", "text": plain(f"{count} 条"), "color": "blue"}]},
         "body": {"direction": "vertical", "padding": "12px", "vertical_spacing": "12px",
                  "elements": []}}
     blocks = card["body"]["elements"]
     if issue.get("note"):
-        blocks.append(md(grey(issue["note"])))
+        blocks.append(md("**本期导读**  " + safe(issue["note"])) if issue.get("layout") == "channels" and rows
+                      else md(grey(issue["note"])))
     if issue.get("layout") == "channels":
-        blocks.extend(_channel_blocks(rows, template, issue.get("_offset", 0)))
+        if expanded is None:
+            expanded = _first_channels(rows)
+        blocks.extend(_channel_blocks(rows, template, issue.get("_offset", 0), expanded))
     elif rows and template == "focus":
         blocks.extend(featured_story(i, row) for i, row in enumerate(rows[:3], 1))
         remaining = [story(i, row) for i, row in enumerate(rows[3:], 4)]
@@ -184,10 +193,13 @@ def prepare_pages(issue, template, *, boards=(), require_trending=False):
         raise ValueError("请检查模板或热榜快照")
     pages = []
     rows = issue["items"]
+    # Compute once for the whole edition, including sections split across cards.
+    expanded = _first_channels(rows)
     start = 0
 
     def page(chunk):
-        return build(dict(issue, items=chunk, _offset=start, note=None if start else issue.get("note")), template)
+        return build(dict(issue, items=chunk, _offset=start, note=None if start else issue.get("note")),
+                     template, expanded=expanded)
 
     def fits(payload):
         return len(encode(payload)) + SIGNATURE_BYTES + 100 <= MAX_BYTES

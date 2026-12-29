@@ -9,8 +9,8 @@ from pathlib import Path
 import re
 import time
 
-from .editions import issue_key
-from .feishu_card import encode, MAX_BYTES, prepare_pages, TEMPLATES
+from .editions import delivery_key
+from .feishu_card import DEFAULT_TEMPLATE, encode, MAX_BYTES, prepare_pages, TEMPLATES
 from . import notification_trending
 
 CONFIG = "feishu.local.json"
@@ -44,7 +44,7 @@ def settings(root: Path) -> dict:
         secret = data.get("secret", "")
         if not isinstance(secret, str) or secret.strip() != secret or not secret.isprintable():
             raise ValueError("secret 须为签名密钥字符串，未开启签名时填空字符串")
-        if data.get("template", "focus") not in TEMPLATES:
+        if data.get("template", DEFAULT_TEMPLATE) not in TEMPLATES:
             raise ValueError("template 须为 focus、headlines 或 full")
     return data
 
@@ -120,12 +120,13 @@ def deliver(root: Path, issue: dict, *, test_mode: bool = False, include_trendin
             issue = dict(issue, _test_mode=True)
         attach = config.get("include_trending") or (test_mode and include_trending)
         boards = notification_trending.load_boards(root) if attach else ()
-        pages, template = prepare_pages(issue, config.get("template", "focus"), boards=boards,
+        pages, template = prepare_pages(issue, config.get("template", DEFAULT_TEMPLATE), boards=boards,
                                         require_trending=test_mode and include_trending)
         bodies = [request_body(page, config.get("secret", "")) for page in pages]
         marker = None
         if not test_mode:
-            marker = root / ".feishu" / f"{issue_key(issue)}.state"
+            folder = root / ".feishu"
+            marker = folder / f"{delivery_key(issue, folder)}.state"
             marker.parent.mkdir(exist_ok=True)
             try:
                 # One exclusive claim across processes, retained if the outcome is uncertain.
@@ -153,4 +154,4 @@ def deliver(root: Path, issue: dict, *, test_mode: bool = False, include_trendin
     except (OSError, HTTPException, ValueError, RecursionError):
         return {"status": "unknown", "message": "未能确认推送结果，请核对群消息后再决定是否补发"}
     return {**result, "test_mode": test_mode, "template": template,
-            "fallback": template != config.get("template", "focus")}
+            "fallback": template != config.get("template", DEFAULT_TEMPLATE)}
