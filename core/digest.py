@@ -15,7 +15,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from . import db, feishu
 from . import notify, config, notification_trending, trending
 from .editions import CN, DAY, Schedule, issue_key, title, LABELS
-from .feishu_card import prepare, TEMPLATES
+from .feishu_card import prepare_pages, TEMPLATES
 
 ROOT = Path(__file__).resolve().parents[1]
 CUTOFF = time(7, 30)
@@ -75,10 +75,13 @@ def validate(obj: dict) -> dict:
     if str(day) != obj["date"]:
         raise ValueError("期号应为 YYYY-MM-DD")
     rows = obj.get("items")
-    if not isinstance(rows, list) or len(rows) > 15:
+    channels = obj.get("layout") == "channels"
+    if not isinstance(rows, list) or (not channels and len(rows) > 15):
         raise ValueError("items 应为至多 15 条的数组")
     edition = obj.get("edition", "morning")
     issue = {"date": str(day), "items": []}
+    if channels:
+        issue["layout"] = "channels"
     issue_key(obj)
     end = cutoff(day) if edition == "morning" else cutoff(day).replace(hour=17)
     start = end - DAY
@@ -98,7 +101,14 @@ def validate(obj: dict) -> dict:
         try:
             if not isinstance(row, dict):
                 raise ValueError("每条新闻须为对象")
-            item = {key: require_text(row, key) for key in sorted(FIELDS)}
+            if channels:
+                item = {key: require_text(row, key) for key in sorted((FIELDS - {"impact"}) | {"channel", "label"})}
+                item["impact"] = require_text(row, "impact") if row.get("impact") else ""
+                for key in ("original", "also"):
+                    if key in row:
+                        item[key] = require_text(row, key)
+            else:
+                item = {key: require_text(row, key) for key in sorted(FIELDS)}
             if item["category"] not in TOPICS:
                 raise ValueError(f"分类须选自 {'、'.join(TOPICS)}")
             stamp = datetime.fromisoformat(item["published_at"].replace("Z", "+00:00"))
@@ -109,7 +119,7 @@ def validate(obj: dict) -> dict:
                 item["evidence"] = require_text(row, "evidence")
                 url_key(item["evidence"])
             link, title = url_key(item["url"]), title_key(item["title"])
-            if not title or link in urls or title in titles:
+            if link in urls or (not channels and (not title or title in titles)):
                 raise ValueError("无有效标题，或同一期标题、原文链接重复")
             urls.add(link)
             titles.add(title)
@@ -167,16 +177,26 @@ def markdown(issue: dict) -> str:
              f"北京时间 {start:%Y-%m-%d %H:%M} 至 {end:%Y-%m-%d %H:%M} · 共 {len(issue['items'])} 条", ""]
     if issue.get("note"):
         lines += [md(issue["note"]), ""]
+    channel = None
     for i, row in enumerate(issue["items"], 1):
-        if i in (1, 4):
+        if row.get("channel"):
+            if row["channel"] != channel:
+                channel = row["channel"]
+                lines += [f"## {md(channel)}", ""]
+        elif i in (1, 4):
             lines += ["## 今日要闻" if i == 1 else "## 更多动态", ""]
         published = row["published_at"][:16].replace("T", " ")
         source = f"[{md(row['source'])}](<{row['url']}>)"
         if row.get("evidence"):
             source += f" · [补充依据](<{row['evidence']}>)"
-        lines += [f"### {i:02} · {md(row['title'])}", "", md(row["summary"]), "",
-                  f"**影响**　{md(row['impact'])}", "",
-                  f"{row['category']} · {published} · {source}", ""]
+        lines += [f"### {i:02} · {md(row['title'])}", "", md(row["summary"]), ""]
+        if row.get("original") and row["original"] != row["summary"]:
+            lines += [f"> {md(row['original'])}", ""]
+        if row.get("impact"):
+            lines += [f"**影响**　{md(row['impact'])}", ""]
+        if row.get("also"):
+            source += " · 同见 " + md(row["also"])
+        lines += [f"{md(row.get('label', row['category']))} · {published} · {source}", ""]
     lines += ["[返回早报目录](../../../index.html)", ""]
     return "\n".join(lines)
 
@@ -256,7 +276,8 @@ def publish(draft: Path, now: datetime) -> dict:
             else:
                 raise ValueError("该期已发布且稿件不同，保留原稿。请先核对差异")
     else:
-        history = list(recent(day, issues, edition))
+        # Channel editions retain ongoing stories and distinct updates with identical titles.
+        history = [] if issue.get("layout") == "channels" else list(recent(day, issues, edition))
         titles = {title_key(r["title"]): r["date"] for r in history}
         links = {url_key(r["url"]): r["date"] for r in history}
         for item in issue["items"]:
@@ -318,8 +339,9 @@ def feishu_command(action: str, day: date | None, edition=None, *, include_trend
     cards = {}
     boards = notification_trending.load_boards(ROOT) if include_trending else ()
     for template in TEMPLATES:
-        payload, actual = prepare(issue, template, boards=boards)
-        cards[template] = {"card": payload["card"], "actual": actual}
+        pages, actual = prepare_pages(issue, template, boards=boards)
+        cards[template] = {"pages": [page["card"] for page in pages], "actual": actual,
+                           "layout": issue.get("layout")}
     page = (Path(__file__).parent / "templates" / "feishu_preview.html").read_text(encoding="utf-8-sig")
     data = json.dumps(cards, ensure_ascii=False).replace("<", r"\u003c")
     path = ROOT / "feishu-preview.html"

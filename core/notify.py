@@ -17,7 +17,7 @@ from urllib.request import Request, urlopen
 from .editions import issue_key, title
 from . import feishu, notification_trending
 from .config import read_config
-from .feishu_card import prepare, TEMPLATES
+from .feishu_card import prepare_pages, TEMPLATES
 
 CONFIG = "config.json"
 
@@ -63,8 +63,19 @@ def _text(issue: dict, kind: str, boards) -> str:
     lines = [f"{title(issue)} · {issue['date']}", ""]
     if issue.get("note"):
         lines += [issue["note"], ""]
-    for i, row in enumerate(issue["items"], 1):
-        lines += [f"{i}. {row['title']}", row["summary"], f"影响：{row['impact']}", f"来源：{row['source']} {row['url']}", ""]
+    channel = None
+    for i, row in enumerate(issue["items"], issue.get("_offset", 0) + 1):
+        if row.get("channel") and row["channel"] != channel:
+            channel = row["channel"]
+            lines += [f"【{channel}】", ""]
+        lines += [f"{i}. {row['title']}", row["summary"]]
+        if row.get("original") and row["original"] != row["summary"]:
+            lines.append(row["original"])
+        if row.get("impact"):
+            lines.append(f"影响：{row['impact']}")
+        if row.get("label"):
+            lines.append(row["label"] + " · " + row["published_at"][5:16].replace("T", " "))
+        lines += [f"来源：{row['source']} {row['url']}", ""]
     text = "\n".join(lines).strip()
     for board in boards:
         heading = f"GitHub 热榜 · {notification_trending.label(board)}"
@@ -117,6 +128,8 @@ def _payload(channel: dict, issue: dict, boards=()) -> tuple[str, dict]:
     if kind == "webhook":
         payload = {"title": title(issue), "edition": issue.get("edition", "morning"),
                    "date": issue["date"], "items": issue["items"]}
+        if issue.get("layout"):
+            payload["layout"] = issue["layout"]
         if issue.get("note"):
             payload["note"] = issue["note"]
         if boards:
@@ -136,7 +149,26 @@ def _payload(channel: dict, issue: dict, boards=()) -> tuple[str, dict]:
         return channel["webhook"], {"msgtype": "markdown", "markdown": {"content": text}}
     if kind == "slack":
         return channel["webhook"], {"text": text}
-    return channel["webhook"], {"content": text[:1900]}
+    return channel["webhook"], {"content": text if issue.get("layout") == "channels" else text[:1900]}
+
+
+def _text_pages(issue, kind):
+    if kind == "webhook" or issue.get("layout") != "channels":
+        return [issue]
+    pages = []
+    current = dict(issue, items=[])
+    for pos, row in enumerate(issue["items"]):
+        trial = dict(current, items=current["items"] + [row])
+        text = _text(trial, kind, ())
+        fits = (len(text.encode("utf-16-le")) <= 3800 if kind == "discord"
+                else len(text.encode("utf-8")) <= 4000)
+        if not fits and current["items"]:
+            pages.append(current)
+            current = dict(issue, items=[row], _offset=pos, note=None)
+        else:
+            current = trial
+    pages.append(current)
+    return pages
 
 
 def _deliver_one(root: Path, issue: dict, channel: dict, boards, *, test_mode=False, require_trending=False) -> dict:
@@ -158,23 +190,27 @@ def _deliver_one(root: Path, issue: dict, channel: dict, boards, *, test_mode=Fa
         details = {}
         if channel["type"] == "feishu":
             requested = channel.get("template", "focus")
-            payload, actual = prepare(issue, requested, boards=boards, require_trending=require_trending)
-            body = feishu.request_body(payload, str(channel.get("secret", "")))
+            pages, actual = prepare_pages(issue, requested, boards=boards, require_trending=require_trending)
+            bodies = [feishu.request_body(page, str(channel.get("secret", ""))) for page in pages]
             dispatched = True
-            code, hint = feishu.post(webhook, body)
-            if code != 0:
-                if marker:
+            result = feishu.dispatch(webhook, bodies)
+            if result["status"] != "sent":
+                if marker and result["status"] == "failed":
                     marker.unlink(missing_ok=True)
-                return {"id": channel_id, "type": channel["type"], "status": "failed", "message": hint}
-            details = {"template": actual, "fallback": actual != requested, "bytes": len(body)}
+                return {"id": channel_id, "type": channel["type"], **result}
+            details = {"template": actual, "fallback": actual != requested, **result}
         else:
-            url, payload = _payload(dict(channel, webhook=webhook), issue, boards)
-            dispatched = True
-            status, _ = _post(url, payload)
-            if status < 200 or status >= 300:
-                if marker:
-                    marker.unlink(missing_ok=True)
-                return {"id": channel_id, "type": channel["type"], "status": "failed", "message": f"远端返回 HTTP {status}"}
+            pages = _text_pages(issue, channel["type"])
+            for idx, page in enumerate(pages):
+                url, payload = _payload(dict(channel, webhook=webhook), page, boards if idx == len(pages)-1 else ())
+                dispatched = True
+                status, _ = _post(url, payload)
+                if status < 200 or status >= 300:
+                    if marker and idx == 0:
+                        marker.unlink(missing_ok=True)
+                    return {"id": channel_id, "type": channel["type"], "status": "partial" if idx else "failed",
+                            "confirmed": idx, "parts": len(pages), "message": f"远端返回 HTTP {status}"}
+            details["parts"] = len(pages)
         if marker:
             marker.write_text("sent", encoding="ascii")
         return {"id": channel_id, "type": channel["type"], "status": "sent", "test_mode": test_mode, **details}
@@ -215,7 +251,7 @@ def deliver(root: Path, issue: dict, *, test_mode: bool = False, channel_id=None
         status = "already_sent"
     elif all(x["status"] in ("sent", "already_sent") for x in active):
         status = "sent"
-    elif any(x["status"] in ("sent", "already_sent") for x in active):
+    elif any(x["status"] in ("sent", "already_sent", "partial") for x in active):
         status = "partial"
     else:
         status = active[0]["status"]

@@ -48,9 +48,10 @@ class Settings:
     selection_interests: tuple[str, ...] = INTERESTS
     selection_avoid: tuple[str, ...] = AVOID
     selection_min_score: int = 7
+    selection_mode: str = "channels"
 
     def selection(self):
-        return dict(min_items=self.selection_min_items, target_items=self.selection_target_items,
+        return dict(mode=self.selection_mode, min_items=self.selection_min_items, target_items=self.selection_target_items,
                     max_items=self.selection_max_items, min_score=self.selection_min_score,
                     prefer_tiers=list(self.selection_prefer_tiers), interests=list(self.selection_interests),
                     avoid=list(self.selection_avoid))
@@ -154,6 +155,9 @@ def parse_settings(cfg: dict) -> Settings:
     else:
         rss_urls = tuple(str(x).strip() for x in rss if str(x).strip())
     selection = cfg.get("selection") if isinstance(cfg.get("selection"), dict) else {}
+    mode = selection.get("mode", Settings.selection_mode)
+    if mode not in ("channels", "curated"):
+        raise ValueError("简报模式须为 channels 或 curated")
     selection_min_items = _bounded_int(selection.get("min_items", 1), 1, 1, 15)
     selection_max_items = _bounded_int(selection.get("max_items", 15), 15, 1, 15)
     selection_max_items = max(selection_min_items, selection_max_items)
@@ -182,6 +186,7 @@ def parse_settings(cfg: dict) -> Settings:
         source_pool_max_candidates=_bounded_int(raw_pool.get("max_candidates", 80), 80, 1, 500),
         source_pool_default_max_items=_bounded_int(raw_pool.get("default_max_items", 12), 12, 1, 50),
         selection_min_items=selection_min_items,
+        selection_mode=mode,
         selection_target_items=selection_target_items,
         selection_max_items=selection_max_items,
         selection_min_score=minimum_score(selection.get("min_score", Settings.selection_min_score)),

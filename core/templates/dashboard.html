@@ -71,7 +71,7 @@ async function loadPool(){
     const meta=document.createElement('div')
     meta.className='muted'
     const lead=item.discovery_only||item.source_tier==='discovery'||item.source_id==='hacker-news-ai'
-    meta.textContent=(lead?'仅线索 · ':'')+(item.source_name||item.feed||'来源')+' · '+item.published_at+
+    meta.textContent=(lead?'线索 · ':'')+(item.source_name||item.feed||'来源')+' · '+item.published_at+
       (item.also_seen_in?.length?' · 同链接来源 '+item.also_seen_in.join('、'):'')
     row.append(a,meta)
     box.append(row)
@@ -128,7 +128,7 @@ async function collect(){
 async function selectPool(){
   const current=await get('/api/pool')
   if(!current.batch){show('out','本期还没有新闻池，请先采集');return}
-  const buttons=document.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);show('out','从现有新闻池选题中…')
+  const buttons=document.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);show('out','正在整理现有新闻池…')
   try{const result=await get('/api/pool/select',{method:'POST',headers:{'X-Ainews-Admin':'1','Content-Type':'application/json'},body:JSON.stringify({batch_id:current.batch.id})});show('out',JSON.stringify(result,(key,value)=>key==='source_status'?undefined:value,2));await load()}
   catch(err){show('out',err.message)}finally{buttons.forEach(b=>b.disabled=false)}
 }

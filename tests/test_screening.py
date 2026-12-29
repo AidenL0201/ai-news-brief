@@ -19,7 +19,7 @@ def pick(number, title):
 
 class ScreeningTests(unittest.TestCase):
     def setUp(self):
-        self.settings = config.Settings("test")
+        self.settings = config.Settings("test", selection_mode="curated")
         self.slot = Schedule(self.settings).slot(date(2026, 1, 2), "morning")
         self.issues = self.enterContext(patch.object(digest, "load_issues", return_value=[]))
         self.chat = self.enterContext(patch.object(service.llm, "chat_json"))
@@ -112,7 +112,7 @@ class ScreeningTests(unittest.TestCase):
         self.assertEqual(len(issue["items"]), 2)
 
     def test_old_mode_cannot_force_a_repost_into_the_digest(self):
-        self.settings = config.Settings("test", selection_min_score=0)
+        self.settings = config.Settings("test", selection_min_score=0, selection_mode="curated")
         self.chat.return_value = {"items": [], "note": "证据不足"}
         issue, count = self.edit([self.source("media", source_tier="analysis"),
                                   self.source("build", source_kind="github", prerelease=True)])

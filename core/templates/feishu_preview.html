@@ -7,6 +7,8 @@
 <title>飞书卡片预览 · AI 前沿简报</title>
 <style>
 *{box-sizing:border-box}
+[hidden]{display:none!important}
+#pages{margin:12px 0;flex-wrap:wrap}
 :root{color:#172845;background:#f3f6fa;font:15px/1.6 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif}
 body,h1,h2,p{margin:0}
 main{width:min(980px,92%);margin:clamp(20px,5vh,60px) auto}
@@ -96,6 +98,7 @@ footer{text-align:center;margin-top:12px}
 <div class="toggle" role="group" aria-label="卡片宽度"><button id="desktop" aria-pressed="true">桌面</button><button id="mobile" aria-pressed="false">手机</button></div>
 </div></div>
 <p class="hint" hidden>这期内容较长，发送时将自动改用标题速览。</p>
+<div class="toggle" id="pages" aria-label="卡片分页" hidden></div>
 <article class="dark">
 <div class="top">
 <div class="heading"><span id="title"></span><span class="count"></span></div>
@@ -150,8 +153,16 @@ function render(parent,items){
     }
   }
 }
-function select(key){
-  const {card,actual}=cards[key];
+function select(key,index=0){
+  const {pages,actual}=cards[key],card=pages[index];
+  const pager=$('#pages');
+  pager.hidden=pages.length<2;
+  pager.replaceChildren();
+  pages.forEach((part,i)=>{
+    const b=child(pager,'button','第 '+(i+1)+' 张');
+    b.setAttribute('aria-pressed',String(i===index));
+    b.onclick=()=>select(key,i);
+  });
   $('.hint').hidden=key===actual;
   $('#title').textContent=card.header.title.content;
   $('.sub').textContent=card.header.subtitle.content;
@@ -166,6 +177,14 @@ document.querySelectorAll('.toggle button').forEach(b=>b.onclick=()=>{
   else $('article').classList.toggle('mobile',b.id==='mobile');
   for(const t of b.parentNode.children)t.setAttribute('aria-pressed',t===b);
 });
+if(cards.focus.layout==='channels'){
+  const focus=document.querySelector('[data-type=focus]');
+  focus.querySelector('strong').textContent='按渠道阅读';
+  focus.querySelector('span').textContent='逐栏展开新闻。Tibo 和短栏目默认展开。';
+  document.querySelector('[data-type=headlines] span').textContent='分栏显示全部标题和来源链接。';
+  document.querySelector('[data-type=full] span').textContent='展开所有渠道和正文。';
+  document.querySelector('aside p').textContent='长稿按消息大小分卡。切换页码可以查看同一期的全部内容。';
+}
 select('focus');
 </script>
 </body>

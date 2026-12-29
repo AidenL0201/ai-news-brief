@@ -160,6 +160,7 @@ class AdminTests(unittest.TestCase):
                          prefer_tiers=["official", "priority_x"])
         state = self.call(url, dict(section="selection", value=selection, revision=state["revision"]))
         settings = config.load_settings()
+        self.assertEqual(settings.selection_mode, "channels")
         self.assertEqual(settings.selection_min_items, 2)
         self.assertEqual(settings.selection_prefer_tiers, ("official", "priority_x"))
         self.assertEqual(settings.selection_min_score, 7)
@@ -168,9 +169,12 @@ class AdminTests(unittest.TestCase):
         for invalid in [True, -1, 11]:
             self.call(url, dict(section="selection", value=dict(selection, min_score=invalid),
                                 revision=state["revision"]), 400)
-        selection.update(min_score=7, target_items=10, max_items=15)
+        self.call(url, dict(section="selection", value=dict(selection, mode="bad"),
+                            revision=state["revision"]), 400)
+        selection.update(mode="curated", min_score=7, target_items=10, max_items=15)
         state = self.call(url, dict(section="selection", value=selection, revision=state["revision"]))
         self.assertEqual(state["selection"]["min_score"], 7)
+        self.assertEqual(config.load_settings().selection_mode, "curated")
         self.assertEqual(config.load_settings().selection_target_items, 10)
 
     def test_trending_config_refresh_and_public_cache(self):

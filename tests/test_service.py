@@ -93,7 +93,7 @@ class ServiceTests(unittest.TestCase):
         (root / "reader.html").write_bytes((digest.ROOT / "reader.html").read_bytes())
         self.enterContext(patch.object(digest, "ROOT", root))
         self.enterContext(patch.object(service, "ROOT", root))
-        settings = config.Settings("", schedule_mode="both", schedule_enabled=True)
+        settings = config.Settings("", schedule_mode="both", schedule_enabled=True, selection_mode="curated")
         self.enterContext(patch.object(service.llm, "load_settings", return_value=settings))
         self.enterContext(patch.object(config, "load_settings", return_value=settings))
         day = date(2026, 1, 2)
@@ -133,7 +133,7 @@ class ServiceTests(unittest.TestCase):
         self.enterContext(patch.object(digest, "ROOT", root))
         self.enterContext(patch.object(service, "ROOT", root))
         day = date(2026, 1, 2)
-        settings = config.Settings("key", schedule_enabled=False)
+        settings = config.Settings("key", selection_mode="curated", schedule_enabled=False)
         now = Schedule(settings).slot(day, "morning").end
         self.enterContext(patch.object(service.feeds, "fetch_entries", return_value=[]))
         self.enterContext(patch.object(service.llm, "chat_json", return_value={"items": [], "note": "无合格事件"}))
@@ -146,7 +146,7 @@ class ServiceTests(unittest.TestCase):
     def test_collection_is_persisted_and_selection_reuses_it(self):
         root = self.path.parent
         self.enterContext(patch.object(service, "ROOT", root))
-        settings = config.Settings("key", schedule_enabled=False)
+        settings = config.Settings("key", selection_mode="curated", schedule_enabled=False)
         slot = Schedule(settings).slot(date(2026, 1, 2), "morning")
         candidate = {"title": "池内原文", "url": "https://example.org/pool",
                      "published_at": slot.end.isoformat(), "summary": "事实",
@@ -172,7 +172,7 @@ class ServiceTests(unittest.TestCase):
     def test_all_collection_failures_block_editor(self):
         root = self.path.parent
         self.enterContext(patch.object(service, "ROOT", root))
-        settings = config.Settings("key", schedule_enabled=False)
+        settings = config.Settings("key", selection_mode="curated", schedule_enabled=False)
         slot = Schedule(settings).slot(date(2026, 1, 2), "morning")
         status = {"id": "test", "name": "测试源", "url": "https://example.org/feed",
                   "kind": "rss", "ok": False, "count": 0, "error": "rate_limited"}
@@ -197,7 +197,7 @@ class ServiceTests(unittest.TestCase):
 
     def test_supplement_keeps_first_picks_and_excludes_selected_repositories(self):
         self.enterContext(patch.object(digest, "ROOT", self.path.parent))
-        settings = config.Settings("key", selection_min_score=0, selection_min_items=4, selection_target_items=4)
+        settings = config.Settings("key", selection_mode="curated", selection_min_score=0, selection_min_items=4, selection_target_items=4)
         slot = Schedule(settings).slot(date(2026, 1, 2), "morning")
         links = ["https://github.com/org/tool/releases/tag/patch",
                  "https://github.com/org/tool/releases/tag/feature",
@@ -236,7 +236,7 @@ class ServiceTests(unittest.TestCase):
     def test_empty_model_result_recovers_a_verifiable_candidate(self):
         root = self.path.parent
         self.enterContext(patch.object(service.news, "ROOT", root))
-        settings = config.Settings("key", selection_min_score=0, selection_min_items=1, selection_max_items=3)
+        settings = config.Settings("key", selection_mode="curated", selection_min_score=0, selection_min_items=1, selection_max_items=3)
         slot = Schedule(settings).slot(date(2026, 1, 2), "morning")
         candidate = {
             "title": "Example SDK v1.2.3",
@@ -259,7 +259,7 @@ class ServiceTests(unittest.TestCase):
         self.enterContext(patch.object(service, "ROOT", root))
         self.enterContext(patch.object(digest, "ROOT", root))
         now = datetime(2026, 1, 2, 13, 12, 34, tzinfo=CN)
-        settings = config.Settings("key", schedule_mode="both", schedule_publish=True)
+        settings = config.Settings("key", selection_mode="curated", schedule_mode="both", schedule_publish=True)
         draft = root / "drafts" / "2026-01-02-evening.json"
         digest.write_file(draft, "official draft")
         status = dict(name="测试源", ok=True, count=1, url="https://example.org/feed?private=1")
@@ -272,7 +272,7 @@ class ServiceTests(unittest.TestCase):
                 patch.object(digest, "publish") as publish:
             morning = service.preview_now(settings=settings, now=now)
             evening = service.preview_now("evening", settings=settings, now=now)
-            inactive = service.preview_now("evening", settings=config.Settings("key"), now=now)
+            inactive = service.preview_now("evening", settings=config.Settings("key", selection_mode="curated"), now=now)
         for result, edition, duration in ((morning, "morning", timedelta(hours=14)),
                                           (evening, "evening", timedelta(hours=10)),
                                           (inactive, "evening", DAY)):
@@ -293,7 +293,7 @@ class ServiceTests(unittest.TestCase):
         status = dict(name="测试源", ok=False, count=0, error="rate_limited")
         with patch.object(service.feeds, "collect_pool", return_value={"statuses": [status], "entries": []}), \
                 patch.object(service.llm, "chat_json") as chat:
-            result = service.preview_now("morning", settings=config.Settings("key"),
+            result = service.preview_now("morning", settings=config.Settings("key", selection_mode="curated"),
                                          now=datetime(2026, 1, 2, 13, tzinfo=CN))
         self.assertIn("所有渠道采集失败", result["error"])
         self.assertEqual(result["sources"], [status])

@@ -352,10 +352,26 @@ def _safe_error(exc: Exception) -> str:
     return type(exc).__name__
 
 
-def _github(url, since, until):
-    releases = json.loads(_request_bytes(url))
-    if not isinstance(releases, list):
-        raise FeedError("invalid_releases")
+def _github(url, since, until, *, paginate=False):
+    releases = []
+    seen = set()
+    paged = paginate and re.fullmatch(r"https://api.github.com/repos/[\w.-]+/[\w.-]+/releases", url)
+    page = 1
+    while True:
+        target = f"{url}?per_page=100&page={page}" if paged else url
+        batch = json.loads(_request_bytes(target))
+        if not isinstance(batch, list):
+            raise FeedError("invalid_releases")
+        urls = {r.get("html_url") for r in batch}
+        if not urls - seen:
+            break
+        seen.update(urls)
+        releases.extend(batch)
+        if not paged or len(batch) < 100:
+            break
+        if not any((_date(r.get("published_at")) or since) > since for r in batch):
+            break
+        page += 1
     rows = []
     for release in releases:
         stamp = _date(release.get("published_at"))
@@ -363,7 +379,7 @@ def _github(url, since, until):
             continue
         rows.append(dict(title=release.get("name") or release["tag_name"], url=release["html_url"],
                          published_at=stamp.astimezone(CN).isoformat(timespec="seconds"),
-                         summary=(release.get("body") or "")[:800], prerelease=bool(release.get("prerelease"))))
+                         summary=(release.get("body") or "")[:16000], prerelease=bool(release.get("prerelease"))))
     return rows
 
 
@@ -505,7 +521,7 @@ def _fetch_source(spec, since, until, watched, releases_for):
     return _annotate(ordered, spec), meta
 
 
-def fetch_entries(sources, since: datetime, until: datetime, limit: int = 80, *, statuses=None) -> list[dict]:
+def fetch_entries(sources, since: datetime, until: datetime, limit: int | None = 80, *, statuses=None) -> list[dict]:
     """Collect independently. Callers may supply a per-run list for diagnostics."""
     specs = [_source_spec(s) for s in sources if not isinstance(s, dict) or s.get("enabled", True)]
     specs.sort(key=lambda spec: -spec["priority"])
@@ -519,7 +535,7 @@ def fetch_entries(sources, since: datetime, until: datetime, limit: int = 80, *,
         def releases_for(url):
             with lock:
                 if url not in pending:
-                    pending[url] = github.submit(_github, url, since, until)
+                    pending[url] = github.submit(_github, url, since, until, paginate=limit is None)
                 return pending[url]
 
         futures = [pool.submit(_fetch_source, s, since, until, watched, releases_for) for s in specs]
@@ -535,6 +551,10 @@ def fetch_entries(sources, since: datetime, until: datetime, limit: int = 80, *,
             reports.append(report)
 
     entries = _allocate(groups, watched, limit)
+    if limit is not None:
+        for row in entries:
+            if row["source_kind"] in ("github", "release"):
+                row["summary"] = row.get("summary", "")[:800]
     if statuses is not None:
         statuses.extend(reports)
     return entries
@@ -570,10 +590,10 @@ def _allocate(groups, watched, limit):
                 queue.append((spec, report, iter(eligible)))
     entries = []
     for queue in (news, leads):
-        while len(entries) < limit:
+        while limit is None or len(entries) < limit:
             before = len(entries)
             for spec, report, rows in queue:
-                if report["count"] >= spec["max_items"]:
+                if limit is not None and report["count"] >= spec["max_items"]:
                     continue
                 row = next(rows, None)
                 if row is None:
@@ -590,7 +610,7 @@ def _allocate(groups, watched, limit):
     return entries
 
 
-def collect_pool(sources, since: datetime, until: datetime, limit: int = 80) -> dict:
+def collect_pool(sources, since: datetime, until: datetime, limit: int | None = 80) -> dict:
     statuses = []
     entries = fetch_entries(sources, since, until, limit=limit, statuses=statuses)
     return {"entries": entries, "statuses": statuses}

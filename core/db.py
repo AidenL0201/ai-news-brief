@@ -103,6 +103,9 @@ def init() -> None:
           batch_id INTEGER NOT NULL REFERENCES source_pool_batches(id)
         );
         """)
+        # Preserve source attribution when synchronizing channel editions into an older DB.
+        if not any(r["name"] == "channel_data" for r in db.execute("PRAGMA table_info(digest_items)")):
+            db.execute("ALTER TABLE digest_items ADD COLUMN channel_data TEXT")
 
 
 def _store_boards(db, statuses):
@@ -284,10 +287,12 @@ def sync_issues(issues: list[dict], limit: int = 2, before: date | str | None = 
                        (day, issue.get("note", ""), len(issue["items"]), stamp))
             db.execute("DELETE FROM digest_items WHERE issue_date=?", (day,))
             for position, item in enumerate(issue["items"], 1):
-                db.execute("""INSERT INTO digest_items(issue_date,position,title,category,summary,impact,source,url,published_at,evidence)
-                             VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                extra = {k: item[k] for k in ("channel", "label", "also", "original") if k in item}
+                db.execute("""INSERT INTO digest_items(issue_date,position,title,category,summary,impact,source,url,published_at,evidence,channel_data)
+                             VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                            (day, position, item["title"], item["category"], item["summary"], item["impact"],
-                            item["source"], item["url"], item["published_at"], item.get("evidence")))
+                            item["source"], item["url"], item["published_at"], item.get("evidence"),
+                            json.dumps(extra, ensure_ascii=False) if extra else None))
     return [issue_key(row) for row in selected]
 
 
@@ -296,6 +301,12 @@ def recent_issues(limit: int = 2) -> list[dict]:
         rows = db.execute("SELECT issue_date,note,item_count,synced_at FROM digest_issues ORDER BY issue_date DESC LIMIT ?", (limit,)).fetchall()
         result = []
         for row in rows:
-            item_rows = db.execute("SELECT position,title,category,summary,impact,source,url,published_at,evidence FROM digest_items WHERE issue_date=? ORDER BY position", (row["issue_date"],)).fetchall()
-            result.append({"date": row["issue_date"][:10], "edition": "evening" if row["issue_date"].endswith("-evening") else "morning", "note": row["note"], "item_count": row["item_count"], "synced_at": row["synced_at"], "items": [dict(item) for item in item_rows]})
+            items = []
+            for record in db.execute("SELECT position,title,category,summary,impact,source,url,published_at,evidence,channel_data FROM digest_items WHERE issue_date=? ORDER BY position", (row["issue_date"],)):
+                item = dict(record)
+                item.update(json.loads(item.pop("channel_data") or "{}"))
+                items.append(item)
+            result.append({"date": row["issue_date"][:10], "edition": "evening" if row["issue_date"].endswith("-evening") else "morning", "note": row["note"], "item_count": row["item_count"], "synced_at": row["synced_at"], "items": items})
+            if items and items[0].get("channel"):
+                result[-1]["layout"] = "channels"
         return result

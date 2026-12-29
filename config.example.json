@@ -376,6 +376,7 @@
     ]
   },
   "selection": {
+    "mode": "channels",
     "min_score": 7,
     "min_items": 1,
     "target_items": 8,

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from itertools import groupby
 from urllib.parse import quote
 
 from .editions import title
@@ -87,6 +88,30 @@ def featured_story(i: int, row: dict) -> dict:
     ])
 
 
+def _channel_blocks(rows, template, offset):
+    for channel, group in groupby(rows, key=lambda row: row["channel"]):
+        stories = []
+        for row in group:
+            offset += 1
+            stamp = row["published_at"][5:16].replace("T", " ")
+            label = row["label"] + " · " + stamp
+            if row["source"] != channel:
+                label += " · " + row["source"]
+            lines = [headline(offset, row)]
+            if template != "headlines":
+                if row["summary"] != row["title"]:
+                    lines.append(safe(row["summary"]))
+                if row.get("original") and row["original"] != row["summary"]:
+                    lines.append(grey(row["original"]))
+            if row.get("also"):
+                label += " · 同见 " + row["also"]
+            lines.append(grey(label))
+            stories.append(md("\n".join(lines)))
+        block = panel(f"{channel} · {len(stories)} 条", stories)
+        block["expanded"] = template != "focus" or channel == "Tibo · @thsottiaux" or len(stories) <= 2
+        yield block
+
+
 def build(issue: dict, template: str) -> dict:
     rows = issue["items"]
     count = len(rows)
@@ -104,7 +129,9 @@ def build(issue: dict, template: str) -> dict:
     blocks = card["body"]["elements"]
     if issue.get("note"):
         blocks.append(md(grey(issue["note"])))
-    if rows and template == "focus":
+    if issue.get("layout") == "channels":
+        blocks.extend(_channel_blocks(rows, template, issue.get("_offset", 0)))
+    elif rows and template == "focus":
         blocks.extend(featured_story(i, row) for i, row in enumerate(rows[:3], 1))
         remaining = [story(i, row) for i, row in enumerate(rows[3:], 4)]
         if remaining:
@@ -146,3 +173,63 @@ def prepare(issue: dict, template: str, *, boards=(), require_trending=False) ->
                     blocks.pop()
             return payload, variant
     raise ValueError("标题版仍超过飞书单条消息大小限制，未推送")
+
+
+def prepare_pages(issue, template, *, boards=(), require_trending=False):
+    """Preflight every part before sending. Keep channels together whenever possible."""
+    if issue.get("layout") != "channels":
+        payload, actual = prepare(issue, template, boards=boards, require_trending=require_trending)
+        return [payload], actual
+    if template not in TEMPLATES or (require_trending and not boards):
+        raise ValueError("请检查模板或热榜快照")
+    pages = []
+    rows = issue["items"]
+    start = 0
+
+    def page(chunk):
+        return build(dict(issue, items=chunk, _offset=start, note=None if start else issue.get("note")), template)
+
+    def fits(payload):
+        return len(encode(payload)) + SIGNATURE_BYTES + 100 <= MAX_BYTES
+
+    current = []
+    for _, group in groupby(rows, key=lambda row: row["channel"]):
+        section = list(group)
+        if current and not fits(page(current + section)):
+            pages.append(page(current))
+            start += len(current)
+            current = []
+        for row in section:
+            if current and not fits(page(current + [row])):
+                pages.append(page(current))
+                start += len(current)
+                current = []
+            current.append(row)
+    pages.append(page(current))
+    for board in boards:
+        heading = "GitHub 热榜 · " + notification_trending.label(board)
+        info = grey(notification_trending.timestamp(board)) + " · " + link("查看榜单", board["url"])
+        block = panel(heading, [md(info)])
+        blocks = pages[-1]["card"]["body"]["elements"]
+        blocks.append(block)
+        for row in board["items"]:
+            story = md(f"{row['rank']}. {link(row['repo'], notification_trending.repo_url(row))}")
+            block["elements"].append(story)
+            if not fits(pages[-1]):
+                block["elements"].pop()
+                if len(block["elements"]) == 1:
+                    blocks.pop()
+                pages.append(build(dict(issue, items=[], note=None), template))
+                blocks = pages[-1]["card"]["body"]["elements"]
+                block = panel(heading, [md(info), story])
+                blocks.append(block)
+    for index, payload in enumerate(pages, 1):
+        card = payload["card"]
+        if len(pages) > 1:
+            part = f" · {index}/{len(pages)}"
+            card["header"]["title"]["content"] += part
+            card["config"]["summary"]["content"] = f"{title(issue)}{part} · {issue['date']} · 共 {len(rows)} 条"
+            card["header"]["text_tag_list"][0]["text"] = plain(f"共 {len(rows)} 条")
+        if len(encode(payload)) + SIGNATURE_BYTES > MAX_BYTES:
+            raise ValueError("单条内容超过飞书限制，未推送")
+    return pages, template

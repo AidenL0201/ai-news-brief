@@ -75,6 +75,33 @@ h3{font-size:22px;line-height:1.42}
 #results{margin-top:18px}
 #results>article:last-child{border-bottom:0}
 #more{margin-top:20px}
+.channels{display:grid;grid-template-columns:224px minmax(0,1fr);gap:clamp(24px,4vw,60px);align-items:start}
+.directory{position:sticky;top:15px;display:grid;gap:3px;max-height:calc(100vh - 40px);overflow:auto}
+.channel-picker{display:none}
+.directory strong{padding:10px 0;font-size:14px;color:var(--gray);letter-spacing:.1em}
+.directory button{font-size:14px;display:flex;justify-content:space-between;align-items:center;text-align:left;background:none;border:0;border-bottom:1px solid var(--rule);color:var(--ink);gap:8px;padding:10px 6px;overflow-wrap:anywhere}
+.directory button:hover,.directory button:focus-visible{color:var(--teal);background:var(--soft)}
+.directory b,.channel-count{color:var(--accent);font:600 14px Consolas,monospace}
+.channel{min-width:0;scroll-margin-top:12px;margin:0 0 32px}
+.channel-head{display:flex;gap:12px;align-items:baseline;justify-content:space-between;border-top:3px solid var(--ink);padding:13px 0 9px;border-bottom:1px solid var(--rule)}
+.channel-head h2{color:var(--teal);font-size:21px;overflow-wrap:anywhere}
+.channel-count{white-space:nowrap}
+.channel article{gap:7px;padding:20px 0}
+.channel .tag{font-weight:500;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;font-size:13px}
+.channel .num{margin-right:2px}
+.channel .meta{margin:0;padding:0}
+.channel h3{font-size:21px}
+.channel article p{line-height:1.85}
+.channel blockquote{margin:4px 0;color:var(--muted-strong);font:italic 16px/1.6 Georgia,serif;padding-left:14px;border-left:3px solid var(--accent)}
+.channel.tracked{border-top:3px solid var(--teal);background:var(--soft);padding:0 22px 4px}
+.tracked .channel-head{border-top:0}
+.tracked article:last-child{border:0}
+.back{background:none;color:var(--teal);border:0;padding:0;font-size:13px;white-space:nowrap}
+.back:hover{color:var(--accent);background:none}
+
+@media(max-width:850px){.channels{display:block}.channel.tracked{padding:0 14px}.channel-head h2{font-size:18px}.channel h3{font-size:19px}.directory{display:block;position:static;margin:0 0 14px}.directory button,.directory strong{display:none}.channel-picker{display:block;width:100%;font-size:14px;padding:8px;color:var(--teal)}}
+@media(max-width:650px){.edition{padding:15px 0 5px}.filters{padding:9px 0 12px}.edition h2{font-size:22px}#note{font-size:14px;margin-top:12px;padding:10px 12px}#results{margin-top:12px}.channel-head{padding:9px 0}.channel article{padding:13px 0}.channel article p{line-height:1.75}}
+@media print{.channels{display:block}.directory,.back{display:none}.channel-head{break-after:avoid}}
 @media(max-width:850px){.topics{grid-template-columns:repeat(2,1fr)}.cover{grid-template-columns:1.2fr 1fr}.intro{padding:28px 0 28px 26px}.lead{grid-template-columns:1fr}}
 @media(max-width:650px){header{padding:22px 0 16px;align-items:flex-start;flex-wrap:wrap}.brand{gap:9px}.brand svg{width:37px}.en{font-size:10px}.time{font-size:12px;text-align:right}.time strong{font-size:16px;display:block}.reader-tools{width:100%;justify-content:space-between;gap:8px;align-items:flex-end}.theme-picker{gap:4px}.theme-picker span{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.theme-picker select{min-width:88px;padding:8px 4px}.cover{grid-template-columns:1fr;margin:20px 0 30px}.cover svg{height:auto;min-height:0;margin-top:-22px}.intro{padding:26px 23px 10px}.intro p{font-size:15px}.topics{column-gap:16px}.topic{padding:15px 0}.topic b{font-size:15px}.topic .num{display:none}footer{gap:5px}.filters input{order:3;flex:1 0 100%}.filters select{max-width:100%;flex:auto;padding:8px 4px}.lead article{padding:18px}}
 @media(min-width:651px) and (max-width:1100px){.cover svg{mask-image:linear-gradient(to right,transparent,#000 22%)}.intro{padding-right:16px}}
@@ -201,7 +228,7 @@ themePicker.onchange=()=>applyTheme(themePicker.value);
 applyTheme(savedTheme);
 const descriptions=["模型发布、评测与开放范围","代码工具、工作流与开发平台","新论文、开源权重与框架","硬件、控制与真实场景测试","加速器、推理成本与数据中心","产品落地与实际使用效果","融资、并购与战略合作","法规、标准与生效时间"];
 const count=issues.reduce((n,issue)=>n+issue.items.length,0);
-byId("stats").textContent=issues.length ? "已归档 "+issues.length+" 期 · "+count+" 条动态" : "每期精选 · 附原始来源";
+byId("stats").textContent=issues.length ? "已归档 "+issues.length+" 期 · "+count+" 条动态" : "按渠道阅读 · 附原始来源";
 if(!issues.length){
   byId("empty").hidden=false;
   topics.forEach((topic,i)=>{
@@ -221,38 +248,76 @@ if(!issues.length){
     const a=el("a","",label+" ↗");a.href=url;a.target="_blank";a.rel="noopener noreferrer";return a;
   }
   function card(row,i){
-    const article=el("article"),tag=el("div","tag",row.category);
+    const article=el("article"),tag=el("div","tag",row.label||row.category);
     tag.prepend(el("span","num",String(i+1).padStart(2,"0")));
     const why=el("p","impact",row.impact);why.prepend(el("b","","影响"));
     const meta=el("div","meta");
     meta.append(link(row.source,row.url),el("time","",row.published_at.slice(0,16).replace("T"," ")));
     if(row.evidence)meta.append(link("补充依据",row.evidence));
-    article.append(tag,el("h3","",row.title),el("p","",row.summary),why,meta);
+    if(row.also)meta.append(el("span","","同见 "+row.also));
+    article.append(tag,el("h3","",row.title));
+    if(row.summary!==row.title)article.append(el("p","",row.summary));
+    if(row.original&&row.original!==row.summary)article.append(el("blockquote","",row.original));
+    if(row.impact)article.append(why);
+    article.append(meta);
     return article;
+  }
+  function channels(rows){
+    const groups=new Map(),index=el("nav","directory"),body=el("div");
+    rows.forEach((row,i)=>{
+      if(!groups.has(row.channel))groups.set(row.channel,[]);
+      groups.get(row.channel).push(card(row,i));
+    });
+    index.setAttribute("aria-label","按渠道阅读");
+    const picker=el("select","channel-picker");
+    picker.setAttribute("aria-label","跳至本期渠道");
+    picker.add(new Option("跳至本期渠道 · 共 "+groups.size+" 个",""));
+    picker.onchange=()=>{
+      if(!picker.value)return;
+      const target=body.children[Number(picker.value)];
+      picker.selectedIndex=0;
+      target.focus({preventScroll:true});target.scrollIntoView();
+    };
+    index.append(el("strong","","本期渠道 · "+groups.size),picker);
+    for(const [name,articles] of groups){
+      const jump=el("button","",name),area=el("section","channel"),head=el("div","channel-head"),back=el("button","back","目录 ↑");
+      jump.append(el("b","",articles.length));
+      jump.onclick=()=>{area.focus({preventScroll:true});area.scrollIntoView()};
+      back.onclick=()=>{(jump.offsetWidth?jump:picker).focus({preventScroll:true});out.scrollIntoView()};
+      picker.add(new Option(name+" · "+articles.length+" 条",String(body.childElementCount)));
+      index.append(jump);
+      if(name==="Tibo · @thsottiaux")area.classList.add("tracked");
+      area.tabIndex=-1;
+      head.append(el("h2","serif",name),el("span","channel-count",articles.length+" 条"),back);
+      area.append(head,...articles);body.append(area);
+    }
+    out.classList.add("channels");out.append(index,body);
   }
   function section(title){
     const wrapper=el("div","section");wrapper.append(el("h2","",title));out.append(wrapper);
   }
   function render(){
-    out.replaceChildren();
+    out.replaceChildren();out.classList.remove("channels");
     const keyword=q.value.trim().toLowerCase(),issue=issues.find(x=>key(x)===pick.value);
     const rows=(keyword?issues:[issue]).flatMap(d=>d.items).filter(r=>
-      (!cat.value||cat.value===r.category)&&[r.title,r.summary,r.impact,r.source,r.category].join(" ").toLowerCase().includes(keyword));
+      (!cat.value||cat.value===r.category)&&[r.title,r.summary,r.impact,r.source,r.category,r.channel,r.original,r.label,r.also].join(" ").toLowerCase().includes(keyword));
     byId("heading").textContent=keyword?"搜索结果":issue.date.replace("-"," 年 ").replace("-"," 月 ")+" 日 · "+edition(issue);
     const cutoff=issue.through?issue.through.slice(11,16):"07:30";
     byId("cutoff").textContent=keyword?"全部期次":cutoff;
     byId("subtitle").textContent=(keyword?"全部 "+issues.length+" 期":issue.through?issue.after.slice(0,16).replace("T"," ")+" 至 "+issue.through.slice(0,16).replace("T"," "):"截至当日 07:30 的 24 小时")+" · "+rows.length+" 条";
     byId("note").hidden=!!keyword||!issue.note;byId("note").textContent=issue.note||"";
-    if(!keyword&&!cat.value&&rows.length){
+    if(!keyword&&issue.layout==="channels"&&rows.length){
+      channels(rows);
+    }else if(!keyword&&!cat.value&&rows.length){
       section("今日要闻");
       const lead=el("div","lead");rows.slice(0,3).forEach((row,i)=>lead.append(card(row,i)));out.append(lead);
       if(rows.length>3)section("更多动态");
       rows.slice(3).forEach((row,i)=>out.append(card(row,i+3)));
     }else{
       rows.slice(0,cap).forEach((row,i)=>out.append(card(row,i)));
-      if(!rows.length)out.append(el("p","small",keyword||cat.value?"没有匹配的新闻，请更换关键词或领域。":"本期暂无符合筛选标准的事件。"));
+      if(!rows.length)out.append(el("p","small",keyword||cat.value?"没有匹配的新闻，请更换关键词或领域。":"本期暂无动态。"));
     }
-    byId("more").hidden=rows.length<=cap;
+    byId("more").hidden=(!keyword&&(!cat.value||issue.layout==="channels"))||rows.length<=cap;
   }
   pick.onchange=()=>{q.value="";cap=30;render()};
   q.oninput=cat.onchange=()=>{cap=30;render()};

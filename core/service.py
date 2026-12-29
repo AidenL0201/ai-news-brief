@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from .editions import DAY, LABELS, Schedule, Slot
-from . import db, feeds, llm, screening, trending
+from . import channels, db, feeds, llm, screening, trending
 from . import digest as news
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,7 +90,8 @@ def refresh_trending(*, settings=None):
 def _collect_entries(slot, settings):
     sources = _check_sources(settings)
     specs = [dict(s, max_items=s.get("max_items") or settings.source_pool_default_max_items) for s in sources]
-    return feeds.collect_pool(specs, slot.start, slot.end, limit=settings.source_pool_max_candidates)
+    limit = None if settings.selection_mode == "channels" else settings.source_pool_max_candidates
+    return feeds.collect_pool(specs, slot.start, slot.end, limit=limit)
 
 
 def collect(*, slot=None, settings=None, now=None) -> dict:
@@ -208,6 +209,13 @@ def _select(candidates, history, slot, settings, *, supplement=None):
 def _edit(batch, slot, settings, *, report=None):
     if batch["status"] == "failed":
         raise PoolError("所有渠道采集失败，请核对渠道状态后重试")
+    if settings.selection_mode == "channels":
+        if not batch["entries"] and batch["status"] != "collected":
+            raise PoolError("部分渠道异常且没有新候选，已停止生成，请核对采集状态")
+        issue, stats = channels.compose(batch, slot, settings)
+        if report is not None:
+            report.update(stats)
+        return issue, len(issue["items"])
     history = list(news.recent(slot.day, news.load_issues(), slot.edition,
                                include_summary=bool(settings.selection_min_score)))
     candidates = list(_candidates(batch["entries"], history, settings))

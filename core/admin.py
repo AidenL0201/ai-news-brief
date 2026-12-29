@@ -250,6 +250,10 @@ def save(root, data):
             if not low <= target <= high:
                 raise Invalid("最低条数、目标条数和日报上限必须按顺序设置")
             selection = cfg.setdefault("selection", {})
+            if "mode" in row:
+                if row["mode"] not in ("channels", "curated"):
+                    raise Invalid("请选择有效的简报模式")
+                selection["mode"] = row["mode"]
             selection.update(min_items=low, target_items=target, max_items=high)
             if "min_score" in row:
                 try:

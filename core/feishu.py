@@ -10,7 +10,7 @@ import re
 import time
 
 from .editions import issue_key
-from .feishu_card import encode, MAX_BYTES, prepare, TEMPLATES
+from .feishu_card import encode, MAX_BYTES, prepare_pages, TEMPLATES
 from . import notification_trending
 
 CONFIG = "feishu.local.json"
@@ -93,6 +93,22 @@ def post(webhook: str, body: bytes) -> tuple[int, str]:
         conn.close()
 
 
+def dispatch(webhook, bodies):
+    """Keep the per-issue claim if any card was accepted or its outcome is uncertain."""
+    for i, body in enumerate(bodies):
+        try:
+            if i:
+                time.sleep(0.35)
+            code, hint = post(webhook, body)
+        except (OSError, HTTPException, ValueError, RecursionError):
+            return {"status": "unknown", "parts": len(bodies), "confirmed": i,
+                    "message": f"第 {i+1} 张卡片结果未知，请核对群消息，未自动补发"}
+        if code:
+            return {"status": "partial" if i else "failed", "code": code, "message": hint,
+                    "parts": len(bodies), "confirmed": i}
+    return {"status": "sent", "parts": len(bodies), "bytes": sum(map(len, bodies))}
+
+
 def deliver(root: Path, issue: dict, *, test_mode: bool = False, include_trending=False) -> dict:
     if not issue["items"]:
         return {"status": "empty"}
@@ -104,9 +120,9 @@ def deliver(root: Path, issue: dict, *, test_mode: bool = False, include_trendin
             issue = dict(issue, _test_mode=True)
         attach = config.get("include_trending") or (test_mode and include_trending)
         boards = notification_trending.load_boards(root) if attach else ()
-        payload, template = prepare(issue, config.get("template", "focus"), boards=boards,
-                                    require_trending=test_mode and include_trending)
-        body = request_body(payload, config.get("secret", ""))
+        pages, template = prepare_pages(issue, config.get("template", "focus"), boards=boards,
+                                        require_trending=test_mode and include_trending)
+        bodies = [request_body(page, config.get("secret", "")) for page in pages]
         marker = None
         if not test_mode:
             marker = root / ".feishu" / f"{issue_key(issue)}.state"
@@ -127,14 +143,14 @@ def deliver(root: Path, issue: dict, *, test_mode: bool = False, include_trendin
         return {"status": "failed", "message": "无法读写飞书配置或状态文件，未发送"}
 
     try:
-        code, hint = post(config["webhook"], body)
-        if code != 0:
-            if marker:
+        result = dispatch(config["webhook"], bodies)
+        if result["status"] != "sent":
+            if marker and result["status"] == "failed":
                 marker.unlink()
-            return {"status": "failed", "code": code, "message": hint}
+            return result
         if marker:
             marker.write_bytes(b"sent")
     except (OSError, HTTPException, ValueError, RecursionError):
         return {"status": "unknown", "message": "未能确认推送结果，请核对群消息后再决定是否补发"}
-    return {"status": "sent", "test_mode": test_mode, "template": template, "bytes": len(body),
+    return {**result, "test_mode": test_mode, "template": template,
             "fallback": template != config.get("template", "focus")}
