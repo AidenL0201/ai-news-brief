@@ -301,7 +301,8 @@ class FeedTests(unittest.TestCase):
         statuses = []
         with patch.object(feeds, "_fetch_x_entries", side_effect=feeds.HTTPError(
                 "https://syndication.twitter.com", 429, "rate limited", {}, None)), \
-             patch.object(feeds, "_fetch_json_x_entries", return_value=(fallback, {})):
+             patch.object(feeds, "_fetch_json_x_entries", return_value=(fallback, {})), \
+             patch.object(feeds, "_tibo_archive", side_effect=OSError):
             rows = feeds.fetch_entries(
                 [{"id": "x-thsottiaux", "name": "Tibo · @thsottiaux",
                   "url": "https://x.com/thsottiaux", "kind": "x", "tier": "priority_x"}],
@@ -313,6 +314,31 @@ class FeedTests(unittest.TestCase):
         self.assertEqual(statuses[0]["ok"], True)
         self.assertEqual(statuses[0]["fallback"], "follow-builders-x")
         self.assertEqual(statuses[0]["upstream_error"], "rate_limited")
+
+    def test_tibo_recovers_late_post_when_nonempty_snapshot_is_stale(self):
+        begin = datetime.fromisoformat("2026-12-28T07:30:00+08:00")
+        end = datetime.fromisoformat("2026-12-29T07:30:00+08:00")
+        snapshot = {"generatedAt": "2026-12-28T06:37:14Z", "x": [{"handle": "thsottiaux", "tweets": [
+            {"id": "2137338978378641753", "text": "first", "createdAt": "2026-12-28T00:04:56Z"}]}]}
+
+        def article(key, stamp, body):
+            return (f'<article><a href="https://x.com/thsottiaux/status/{key}">'
+                    f'<time datetime="{stamp}"></time></a><p class="tx-text">{body}</p></article>')
+
+        html = (article("2137338978378641753", "2026-12-28T00:04:56Z", "duplicate")
+                + article("2137685978311720999", "2026-12-28T23:03:48Z", "second")
+                + article("2137714741552595054", "2026-12-29T00:58:05Z", "next edition")
+                + article("2137718503365054966", "2026-12-28T23:04:48Z", "wrong time"))
+        with patch.object(feeds, "_fetch_x_entries", side_effect=feeds.HTTPError("x", 429, "", {}, None)), \
+             patch.object(feeds, "_request_bytes", side_effect=[json.dumps(snapshot).encode(), html.encode()]):
+            result = feeds.collect_pool(["https://x.com/thsottiaux"], begin, end, limit=None)
+        report, = result["statuses"]
+        self.assertEqual(report["warning"], "feed_older_than_window_end")
+        self.assertEqual(report["archive_recovered"], 1)
+        self.assertCountEqual([row["summary"] for row in result["entries"]], ["first", "second"])
+        second = next(r for r in result["entries"] if r["summary"] == "second")
+        self.assertEqual(second["published_at"], "2026-12-29T07:03:48+08:00")
+        self.assertEqual(second["url"], "https://x.com/thsottiaux/status/2137685978311720999")
 
 
 if __name__ == "__main__":

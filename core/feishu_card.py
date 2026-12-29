@@ -127,13 +127,15 @@ def _first_channels(rows):
     return tuple(islice((name for name, _ in groupby(rows, key=lambda row: row["channel"])), 3))
 
 
-def _channel_blocks(rows, template, offset, expanded):
+def _channel_blocks(rows, template, offset, expanded, *, compact=False):
     for channel, group in groupby(rows, key=lambda row: row["channel"]):
+        group = list(group)
+        common = group[0]["label"] if compact and all(r["label"] == group[0]["label"] for r in group) else ""
         stories = []
         for row in group:
             offset += 1
             stamp = row["published_at"][5:16].replace("T", " ")
-            label = row["label"] + " · " + stamp
+            label = stamp if common else row["label"] + " · " + stamp
             if row["source"] != channel:
                 label += " · " + row["source"]
             lines = [headline(offset, row)]
@@ -146,7 +148,13 @@ def _channel_blocks(rows, template, offset, expanded):
                 label += " · 同见 " + row["also"]
             lines.append(grey(label))
             stories.append(md("\n".join(lines)))
-        block = panel(f"{channel} · {len(stories)} 条", stories)
+        heading = f"{channel} · {len(stories)} 条"
+        if compact:
+            if common:
+                heading += " · " + common
+            stories = [md("\n\n".join(s["content"] for s in stories[i:i+6]))
+                       for i in range(0, len(stories), 6)]
+        block = panel(heading, stories)
         if template == "headlines":
             block["expanded"] = channel in expanded
         else:
@@ -154,7 +162,7 @@ def _channel_blocks(rows, template, offset, expanded):
         yield block
 
 
-def build(issue: dict, template: str, *, expanded=None, navigation="") -> dict:
+def build(issue: dict, template: str, *, expanded=None, navigation="", compact=False) -> dict:
     rows = issue["items"]
     count = len(rows)
     card = {
@@ -175,7 +183,7 @@ def build(issue: dict, template: str, *, expanded=None, navigation="") -> dict:
     if issue.get("layout") == "channels":
         if expanded is None:
             expanded = _first_channels(rows)
-        blocks.extend(_channel_blocks(rows, template, issue.get("_offset", 0), expanded))
+        blocks.extend(_channel_blocks(rows, template, issue.get("_offset", 0), expanded, compact=compact))
     elif rows and template == "focus":
         blocks.extend(featured_story(i, row) for i, row in enumerate(rows[:3], 1))
         remaining = [story(i, row) for i, row in enumerate(rows[3:], 4)]
@@ -237,6 +245,15 @@ def prepare_pages(issue, template, *, boards=(), require_trending=False, reader_
 
     def fits(payload):
         return len(encode(payload)) + SIGNATURE_BYTES + 100 <= MAX_BYTES
+
+    # Try a shared section label and grouped Markdown before splitting a
+    # headline edition. Keep every link, timestamp, byline and ranking.
+    if template == "headlines":
+        for compact in (False, True):
+            candidate = build(issue, template, expanded=expanded, navigation=navigation, compact=compact)
+            candidate["card"]["body"]["elements"].extend(_board_panel(b) for b in boards)
+            if len(encode(candidate)) + SIGNATURE_BYTES <= MAX_BYTES:
+                return [candidate], template
 
     current = []
     for _, group in groupby(rows, key=lambda row: row["channel"]):

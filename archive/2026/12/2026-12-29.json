@@ -2,6 +2,19 @@
   "date": "2026-12-29",
   "items": [
     {
+      "category": "智能体与编程",
+      "channel": "Tibo · @thsottiaux",
+      "label": "重置观察",
+      "published_at": "2026-12-29T07:03:48+08:00",
+      "source": "X @thsottiaux",
+      "summary": "Tibo 在 7 点 03 分发帖，称计划在太平洋标准时间下午 4 点前进行一次重置，折合北京时间 12 月 29 日上午 8 点。帖文没有说明涉及哪些账户，也没有确认重置已完成。",
+      "title": "Tibo 预告北京时间早上 8 点前重置",
+      "url": "https://x.com/thsottiaux/status/2137685978311720999",
+      "impact": "",
+      "original": "We thought about shipping some spyware, but instead we're going to stick to the script and ship a reset by 4pm PST. Enjoy.",
+      "also": "Follow Builders X精选"
+    },
+    {
       "category": "大模型与多模态",
       "channel": "Tibo · @thsottiaux",
       "label": "重置观察",
@@ -232,6 +245,105 @@
       "summary": "据量子位转述，该团队通过 8 篇论文披露有关 BSD 猜想的研究。这是报道中的主张，尚不能据此认定相关证明已经获得数学界认可。",
       "title": "量子位报道 OpenAI 团队称已证明 BSD 猜想",
       "url": "https://www.qbitai.com/2026/12/519877.html",
+      "impact": ""
+    },
+    {
+      "category": "行业应用",
+      "channel": "Follow Builders X精选",
+      "label": "个人动态",
+      "published_at": "2026-12-29T07:28:32+08:00",
+      "source": "X @swyx",
+      "summary": "swyx 把今年与去年的舆论反应作对比。他认为一些批评反应过度，也有一些争议是公司自己招来的。",
+      "title": "swyx 谈一年间外界对 Anthropic 的观感变化",
+      "url": "https://x.com/swyx/status/2137692204474978510",
+      "impact": ""
+    },
+    {
+      "category": "行业应用",
+      "channel": "Follow Builders X精选",
+      "label": "个人动态",
+      "published_at": "2026-12-29T07:03:50+08:00",
+      "source": "X @petergyang",
+      "summary": "Peter Yang 以熊本熊的免费授权机制为例，提出创作者可以在审核同意后允许他人使用作品，借此扩大传播。",
+      "title": "AI 时代如何授权作品？Peter Yang 举了熊本熊的例子",
+      "url": "https://x.com/petergyang/status/2137685989682475266",
+      "impact": ""
+    },
+    {
+      "category": "智能体与编程",
+      "channel": "Follow Builders X精选",
+      "label": "个人动态",
+      "published_at": "2026-12-29T03:03:12+08:00",
+      "source": "X @trq212",
+      "summary": "trq212 转发一款日本开发者制作的对战游戏。按作者介绍，双方技能相同，一击即胜，手机和电脑浏览器均可玩。",
+      "title": "一分钟决胜负的浏览器游戏获 trq212 称赞",
+      "url": "https://x.com/trq212/status/2137625432123936808",
+      "impact": ""
+    },
+    {
+      "category": "机器人与具身智能",
+      "channel": "Follow Builders X精选",
+      "label": "个人动态",
+      "published_at": "2026-12-29T02:28:54+08:00",
+      "source": "X @danshipper",
+      "summary": "Dan Shipper 转发了一篇关于智能体与机器人研发的讨论。原作者感兴趣的方向，是让智能体承担部分机器人工程师的工作。",
+      "title": "机器人研发中的智能体能接手哪些工作？",
+      "url": "https://x.com/danshipper/status/2137616800422740102",
+      "impact": ""
+    },
+    {
+      "category": "行业应用",
+      "channel": "Follow Builders X精选",
+      "label": "个人动态",
+      "published_at": "2026-12-29T02:13:18+08:00",
+      "source": "X @danshipper",
+      "summary": "他引用了一条写着“即将在你附近的影院上映”的帖子，表示自己是认真的，没有透露具体项目或时间。",
+      "title": "Dan Shipper 转发一则影院预告式短帖",
+      "url": "https://x.com/danshipper/status/2137612874197368997",
+      "impact": ""
+    },
+    {
+      "category": "智能体与编程",
+      "channel": "Follow Builders X精选",
+      "label": "个人动态",
+      "published_at": "2026-12-29T02:06:24+08:00",
+      "source": "X @trq212",
+      "summary": "trq212 分享了自己的使用方式，在城里散步时与 Dot 聊想法，通话结束后由它启动任务或整理笔记。",
+      "title": "边散步边和 Dot 通话，再把想法交给它执行",
+      "url": "https://x.com/trq212/status/2137611137617400167",
+      "impact": ""
+    },
+    {
+      "category": "智能体与编程",
+      "channel": "Follow Builders X精选",
+      "label": "个人动态",
+      "published_at": "2026-12-29T01:10:10+08:00",
+      "source": "X @rauchg",
+      "summary": "rauchg 转发 Vercel 的公告。按公告介绍，系统把请求分成四档，再结合模型能力和缓存后的价格选择模型。",
+      "title": "Vercel AI Gateway 加入自动模型路由",
+      "url": "https://x.com/rauchg/status/2137596984689316162",
+      "impact": ""
+    },
+    {
+      "category": "行业应用",
+      "channel": "Follow Builders X精选",
+      "label": "个人动态",
+      "published_at": "2026-12-29T00:20:27+08:00",
+      "source": "X @amasad",
+      "summary": "amasad 对付费产品的数据收集提出质疑。他引用的说明称，测试用于识别批量账号和转售行为，没有读取聊天内容，目前已经关闭。",
+      "title": "付费产品该收集哪些数据？Claude 桌面端测试引发讨论",
+      "url": "https://x.com/amasad/status/2137584473013453165",
+      "impact": ""
+    },
+    {
+      "category": "大模型与多模态",
+      "channel": "Follow Builders X精选",
+      "label": "个人动态",
+      "published_at": "2026-12-28T23:32:47+08:00",
+      "source": "X @danshipper",
+      "summary": "Dan Shipper 转发 SemiAnalysis 的统计。按该机构的口径，今年第二、三、四季度的模型发布数量分别为 61、118 和 228 个。",
+      "title": "模型发布越来越密集，Dan Shipper 表示深有体会",
+      "url": "https://x.com/danshipper/status/2137572478738419777",
       "impact": ""
     },
     {
@@ -668,5 +780,5 @@
   "edition": "morning",
   "after": "2026-12-28T07:30:00+08:00",
   "through": "2026-12-29T07:30:00+08:00",
-  "note": "Tibo 说“按下了某个东西”，未确认额度重置。量子位介绍了 MiniMax Bunny 如何在一个窗口并行管理 20 项任务。Qwen Code 桌面版也加入了加密备份。"
+  "note": "Tibo 预告早上 8 点前重置，尚未说明涉及哪些账户。Vercel 让 AI Gateway 自动选模型，Qwen Code 桌面版新增加密备份。"
 }

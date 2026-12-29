@@ -23,6 +23,7 @@ from .config import DEFAULT_NEWS_SOURCES
 from .digest import title_key, url_key
 
 FOLLOW_BUILDERS_X_FEED = next(s["url"] for s in DEFAULT_NEWS_SOURCES if s["id"] == "follow-builders-x")
+TIBO_ARCHIVE = "https://codex-reset.com/tibo/x/"
 DEFAULT_RSS_URLS = tuple(source["url"] for source in DEFAULT_NEWS_SOURCES)
 _X_HOSTS = {"x.com", "www.x.com", "twitter.com", "www.twitter.com"}
 _NEXT_DATA_RE = re.compile(r'<script[^>]+id=["\']__NEXT_DATA__["\'][^>]*>(.*?)</script>', re.S)
@@ -275,6 +276,27 @@ def _fetch_x_entries(url: str, since: datetime, until: datetime) -> list[dict]:
     return _rows_from_tweets(tweets, since, until, url, handle)
 
 
+def _tibo_archive(since, until):
+    """Recover posts and replies by original X time, never the mirror's update time."""
+    html = _request_bytes(TIBO_ARCHIVE).decode("utf-8")
+    posts = []
+    for article in re.findall(r'<article\b[^>]*>(.*?)</article>', html, re.S):
+        link = re.search(r'href="https://x\.com/thsottiaux/status/([0-9]{18,20})"', article)
+        stamp = re.search(r'<time\b[^>]*\bdatetime="([^"]+)"', article)
+        body = re.search(r'<p class="tx-text">(.*?)</p>', article, re.S)
+        if not (link and stamp and body):
+            continue
+        when = _date(stamp[1])
+        # Reject a mismatched permalink or a mirror timestamp in place of
+        # the post timestamp. X snowflakes encode creation time in ms.
+        seconds = ((int(link[1]) >> 22) + 1288834974657) // 1000
+        if when and int(when.timestamp()) == seconds:
+            posts.append(dict(id=link[1], created=stamp[1], text=_summary(body[1])))
+    if not posts:
+        raise FeedError("timeline_unavailable")
+    return _rows_from_tweets(posts, since, until, TIBO_ARCHIVE, "thsottiaux")
+
+
 def _fetch_json_x_entries(url: str, since: datetime, until: datetime) -> tuple[list[dict], dict]:
     payload = json.loads(_request_bytes(url).decode("utf-8"))
     rows = []
@@ -295,6 +317,8 @@ def _fetch_json_x_entries(url: str, since: datetime, until: datetime) -> tuple[l
     meta = {}
     if generated:
         meta["generated_at"] = generated.astimezone(CN).isoformat(timespec="seconds")
+        if generated < until and (not latest_tweet or latest_tweet <= generated):
+            meta["warning"] = "feed_older_than_window_end"
     if latest_tweet:
         meta["latest_tweet_at"] = latest_tweet.astimezone(CN).isoformat(timespec="seconds")
         if latest_tweet < until.astimezone(timezone.utc) and not rows:
@@ -466,21 +490,40 @@ def _fetch_source(spec, since, until, watched, releases_for):
     if urlsplit(url).scheme not in {"https", "http"}:
         raise FeedError("invalid_url")
     if kind == "x":
+        handle = urlsplit(url).path.strip("/").split("/", 1)[0].lower()
+        tibo = handle == "thsottiaux" and _is_x_profile(url)
         try:
             rows = _fetch_x_entries(url, since, until)
-        except HTTPError as exc:
-            # X's public syndication endpoint is frequently rate limited. Use
-            # the curated snapshot as a read-only fallback for the same handle;
-            # keep the upstream error visible so diagnostics do not imply that
-            # the direct account request succeeded.
-            if _safe_error(exc) != "rate_limited":
+        except _FETCH_ERRORS as exc:
+            if _safe_error(exc) != "rate_limited" and not tibo:
                 raise
-            handle = urlsplit(url).path.strip("/").split("/", 1)[0].lower()
-            fallback_rows, fallback_meta = _fetch_json_x_entries(FOLLOW_BUILDERS_X_FEED, since, until)
-            rows = [row for row in fallback_rows if row.get("handle", "").lower() == handle]
-            meta.update(fallback_meta)
-            meta["fallback"] = "follow-builders-x"
-            meta["upstream_error"] = "rate_limited"
+            meta["upstream_error"] = _safe_error(exc)
+            try:
+                fallback_rows, fallback_meta = _fetch_json_x_entries(FOLLOW_BUILDERS_X_FEED, since, until)
+                rows = [r for r in fallback_rows if r.get("handle", "").lower() == handle]
+                meta.update(fallback_meta, fallback="follow-builders-x")
+            except _FETCH_ERRORS as fallback_error:
+                if not tibo:
+                    raise
+                rows = []
+                meta["snapshot_error"] = _safe_error(fallback_error)
+        if tibo:
+            # The daily curated snapshot can be several hours behind even
+            # when it contains a valid post. Union the timelines by permalink.
+            try:
+                extra = _tibo_archive(since, until)
+            except _FETCH_ERRORS as exc:
+                if "snapshot_error" in meta:
+                    raise
+                meta["warning"] = meta.get("warning", "tibo_archive_unavailable")
+                meta["archive_error"] = _safe_error(exc)
+            else:
+                known = {r["url"].lower() for r in rows}
+                recovered = [r for r in extra if r["url"].lower() not in known]
+                rows.extend(recovered)
+                meta["archive_recovered"] = len(recovered)
+                if recovered or "snapshot_error" in meta:
+                    meta["supplement"] = "codex-reset"
     elif kind == "json_x":
         rows, meta = _fetch_json_x_entries(url, since, until)
     elif kind == "json":

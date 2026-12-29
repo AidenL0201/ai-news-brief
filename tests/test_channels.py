@@ -205,6 +205,22 @@ class ChannelTests(unittest.TestCase):
             digest.publish(draft, self.slot.due, reissue="reader")
         deliver.assert_called_once()
 
+    def test_compact_headlines_preserve_every_link_and_shared_label(self):
+        issue = self.issue([self.row(i, source_name=f"栏目{i//10}") for i in range(40)])
+        full = feishu_card.build(issue, "headlines")
+        full["card"]["body"]["elements"].append(feishu_card._board_panel(BOARD))
+        with patch.object(feishu_card, "MAX_BYTES", len(feishu_card.encode(full))):
+            pages, _ = feishu_card.prepare_pages(issue, "headlines", boards=[BOARD])
+            self.assertEqual(len(pages), 1)
+            self.assertLessEqual(len(feishu_card.encode(pages[0])) + feishu_card.SIGNATURE_BYTES,
+                                 feishu_card.MAX_BYTES)
+        lead, *panels, board = pages[0]["card"]["body"]["elements"]
+        self.assertEqual([p["expanded"] for p in panels], [True, True, True, False])
+        self.assertIn(issue["items"][0]["label"], panels[0]["header"]["title"]["content"])
+        self.assertIn("GitHub 日榜", str(board))
+        for item in issue["items"]:
+            self.assertEqual(str(panels).count(item["url"] + ")"), 1)
+
     def test_paginated_headlines_preserve_channel_order_and_single_lead(self):
         issue = self.issue([self.row(i, source_name=f"栏目{i//5}") for i in range(30)])
         issue["note"] = "这里是本期唯一的导读。"
