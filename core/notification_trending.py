@@ -14,8 +14,8 @@ def load_boards(root):
         # A missing or unreadable optional snapshot must not block the digest.
         return []
     ready = [board for board in boards if board["fetched_at"] and board["items"]]
-    return [dict(board, items=[dict(row, url=repo_url(row)) for row in board["items"][:3]])
-            for board in ready[:3]]
+    return [dict(board, items=[dict(row, url=repo_url(row)) for row in board["items"]])
+            for board in ready]
 
 
 def label(board):

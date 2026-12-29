@@ -73,12 +73,9 @@ def public_boards(settings):
     boards = []
     for url, spec in specs.items():
         cached = stored.get(url, {})
-        items = []
-        for row in cached.get("items", []):
-            if row["rank"] > spec["max_items"]:
-                continue
-            items.append({key: row.get(key) for key in
-                          ("rank", "repo", "description", "language", "stars", "forks", "stars_period")})
+        items = [{key: row.get(key) for key in
+                  ("rank", "repo", "description", "language", "stars", "forks", "stars_period")}
+                 for row in cached.get("items", [])]
         boards.append(dict(url=url, since=spec["since"], language=spec["language"], items=items,
                            fetched_at=cached.get("fetched_at"), failed=cached.get("failed", False),
                            unknown_language=cached.get("error") == "unknown_language",

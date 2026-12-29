@@ -223,7 +223,8 @@ def preview_now(edition="auto", *, settings=None, now=None):
         return {**result, "error": "测试生成失败，请检查模型连接和服务配置"}
     except ValueError:
         return {**result, "error": "测试稿未通过校验，请检查原文和模型输出"}
-    return {**result, "issue": issue, "candidates": candidates}
+    return {**result, "issue": issue, "candidates": candidates,
+            "trending": trending.public_boards(settings)}
 
 
 def _batch_slot(batch):
@@ -282,7 +283,8 @@ def generate(publish: bool = False, *, slot=None, settings=None, now=None, batch
                 job_status = "skipped"
         db.finish_job(job_id, job_status, len(issue["items"]))
         return {"job_id": job_id, "issue": issue, "published": published, "candidates": count,
-                "batch_id": batch["id"], "source_status": batch["statuses"]}
+                "batch_id": batch["id"], "source_status": batch["statuses"],
+                "trending": trending.public_boards(settings)}
     except Exception as exc:
         db.finish_job(job_id, "failed", error=str(exc))
         raise

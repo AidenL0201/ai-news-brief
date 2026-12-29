@@ -325,11 +325,11 @@ def fetch_board(spec):
             raise FeedError("unknown_language") from exc
         except ValueError as exc:
             raise FeedError("invalid_trending_page") from exc
-        limit = min(50, spec["max_items"])
+        items = list(items)
         report.update(ok=True, trending=dict(
             url=board["url"], since=board["since"], language=board["language"],
             fetched_at=datetime.now(CN).isoformat(timespec="seconds"),
-            items=[row for row in items if row["rank"] <= limit], malformed=malformed))
+            items=items, malformed=malformed), count=len(items))
         if malformed:
             report["warning"] = "incomplete_ranking"
     except _FETCH_ERRORS as exc:
@@ -411,7 +411,7 @@ def _fetch_source(spec, since, until, watched, releases_for):
     elif kind == "json":
         rows, meta = _fetch_json_entries(url, since, until)
     elif kind == trending.KIND:
-        rows, meta = _trending_releases(spec, releases_for)
+        return [], fetch_board(spec)
     elif kind == "github":
         rows = releases_for(url).result()
     elif kind in {"rss", "release"}:

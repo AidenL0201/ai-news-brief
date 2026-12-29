@@ -88,49 +88,33 @@ class SnapshotTests(unittest.TestCase):
             batch = service.collect(settings=self.settings, slot=self.slot, now=self.slot.end)
         return batch, requests
 
-    def test_board_and_release_times_are_independent(self):
+    def test_board_is_saved_full_and_never_creates_news(self):
         def fetch(url):
-            if url == SPEC["url"]:
-                return PAGE
-            repo = url.split("/")[-2]
-            release = dict(name="v1", body="A real feature.", html_url=f"https://github.com/org/{repo}/releases/tag/v1")
-            if repo == "old":
-                return json.dumps([dict(release, published_at=self.slot.start.isoformat())]).encode()
-            return json.dumps([dict(release, published_at=self.slot.end.isoformat()),
-                               dict(release, draft=True, published_at=self.slot.end.isoformat(), html_url="https://bad/"),
-                               dict(release, published_at=None)]).encode()
+            self.assertEqual(url, SPEC["url"])
+            return PAGE
 
         batch, requests = self.collect(fetch)
-        self.assertEqual(requests.call_count, 3)
+        self.assertEqual(requests.call_count, 1)
         board = batch["statuses"][0]["trending"]
-        self.assertEqual([r["repo"] for r in board["items"]], ["org/old", "org/tool"])
-        self.assertEqual(batch["entry_count"], 1)
-        row = batch["entries"][0]
-        self.assertEqual(row["trending"]["rank"], 2)
-        self.assertEqual(row["published_at"], self.slot.end.isoformat())
-        self.assertEqual(row["url"], "https://github.com/org/tool/releases/tag/v1")
-        self.assertEqual(len(trending.public_boards(self.settings)[0]["items"]), 2)
-        answer = {"items": [dict(candidate_id=1, title="新版本", category=digest.TOPICS[0],
-                                 summary="实质更新", impact="开发者可以使用。")]}
-        with patch.object(feeds, "_request_bytes", side_effect=AssertionError), \
-                patch.object(service.llm, "chat_json", return_value=answer) as chat:
-            result = service.select_batch(batch["id"], settings=self.settings, now=self.slot.end)
-        candidates = json.loads(chat.call_args.args[0][1]["content"])["candidates"]
-        self.assertEqual([r["trending"]["repo"] for r in candidates], ["org/tool"])
-        self.assertEqual(result["issue"]["items"][0]["url"], row["url"])
+        self.assertEqual([r["repo"] for r in board["items"]], ["org/old", "org/tool", "org/skipped"])
+        self.assertEqual(batch["statuses"][0]["count"], 3)
+        self.assertEqual(batch["entry_count"], 0)
+        self.assertEqual(batch["entries"], [])
+        self.assertEqual(len(trending.public_boards(self.settings)[0]["items"]), 3)
+        result = service.select_batch(batch["id"], settings=self.settings, now=self.slot.end)
+        self.assertEqual(result["issue"]["items"], [])
+        self.assertEqual(result["candidates"], 0)
 
     def test_rate_limit_retains_board_but_does_not_make_news(self):
         def fetch(url):
-            if url == SPEC["url"]:
-                return PAGE
             raise HTTPError(url, 403, "private-details", {"X-RateLimit-Remaining": "0"}, None)
 
         batch, _ = self.collect(fetch)
-        self.assertEqual(batch["status"], "partial")
+        self.assertEqual(batch["status"], "failed")
         self.assertEqual(batch["entries"], [])
-        self.assertEqual(batch["statuses"][0]["release_errors"]["org/old"], "rate_limited")
+        self.assertEqual(batch["statuses"][0]["error"], "rate_limited")
         self.assertNotIn("private-details", str(batch))
-        self.assertEqual(len(trending.public_boards(self.settings)[0]["items"]), 2)
+        self.assertEqual(trending.public_boards(self.settings)[0]["items"], [])
         with self.assertRaises(service.PoolError):
             service.select_batch(batch["id"], settings=self.settings, now=self.slot.end)
 
@@ -143,7 +127,7 @@ class SnapshotTests(unittest.TestCase):
         request.assert_called_once_with(SPEC["url"])
         self.assertEqual(result["errors"][0]["error"], "invalid_trending_page")
         self.assertTrue(result["boards"][0]["failed"])
-        self.assertEqual(len(result["boards"][0]["items"]), 2)
+        self.assertEqual(len(result["boards"][0]["items"]), 3)
         with patch.object(feeds, "_request_bytes", return_value=card("org/new").encode()):
             fresh = service.refresh_trending(settings=self.settings)["boards"][0]
         self.assertFalse(fresh["failed"])
@@ -176,7 +160,7 @@ class SnapshotTests(unittest.TestCase):
         board, = extended.pop("trending")
         self.assertEqual(extended, existing)
         self.assertEqual(set(existing), {"title", "edition", "date", "items", "note"})
-        self.assertEqual([row["repo"] for row in board["items"]], ["org/old", "org/tool"])
+        self.assertEqual([row["repo"] for row in board["items"]], ["org/old", "org/tool", "org/skipped"])
         self.assertEqual(board["items"][0]["url"], "https://github.com/org/old")
         self.assertTrue(board["fetched_at"])
         self.assertTrue(board["failed"])
@@ -189,7 +173,7 @@ class SnapshotTests(unittest.TestCase):
         with patch.object(feeds, "_request_bytes", return_value=html) as fetch:
             boards = service.refresh_trending(settings=settings)["boards"]
         self.assertEqual(fetch.call_count, 2)
-        self.assertEqual([len(x["items"]) for x in boards], [2, 1])
+        self.assertEqual([len(x["items"]) for x in boards], [2, 2])
         self.assertEqual(boards[1]["url"], "https://github.com/trending/go?since=monthly")
         digest.write_reader([], boards)
         page = (digest.ROOT / "index.html").read_text(encoding="utf-8")
@@ -218,8 +202,8 @@ class SnapshotTests(unittest.TestCase):
         release = dict(name="v2", html_url="https://bad.example/release", published_at=self.slot.end.isoformat())
         batch, _ = self.collect(lambda url: PAGE if url == SPEC["url"] else json.dumps([release]).encode())
         self.assertFalse(batch["entries"])
-        self.assertEqual(batch["status"], "partial")
-        self.assertEqual(len(trending.public_boards(self.settings)[0]["items"]), 2)
+        self.assertEqual(batch["status"], "collected")
+        self.assertEqual(len(trending.public_boards(self.settings)[0]["items"]), 3)
 
     def test_bad_filter_is_not_reported_as_a_successful_empty_board(self):
         settings = config.Settings("", news_sources=(dict(SPEC, language="pythoon"),))
@@ -233,7 +217,7 @@ class SnapshotTests(unittest.TestCase):
     def test_duplicate_boards_keep_the_larger_snapshot(self):
         smaller = dict(SPEC, id="short", max_items=1)
         settings = config.Settings("", news_sources=(SPEC, smaller))
-        with patch.object(feeds, "_request_bytes", side_effect=lambda url: PAGE if url == SPEC["url"] else b"[]"):
+        with patch.object(feeds, "_request_bytes", return_value=PAGE):
             batch = service.collect(settings=settings, slot=self.slot, now=self.slot.end)
-        self.assertEqual([len(s["trending"]["items"]) for s in batch["statuses"]], [2, 1])
-        self.assertEqual([len(b["items"]) for b in trending.public_boards(settings)], [2])
+        self.assertEqual([len(s["trending"]["items"]) for s in batch["statuses"]], [3, 3])
+        self.assertEqual([len(b["items"]) for b in trending.public_boards(settings)], [3])

@@ -157,7 +157,7 @@ textarea{resize:vertical;min-height:88px}
 <label><span class="limit">单源上限</span><input type="number" name="max_items" min="1" max="50" placeholder="使用默认值"></label>
 <label data-board class="wide" hidden>榜单周期<select name="since"><option value="daily">日榜</option><option value="weekly">周榜</option><option value="monthly">月榜</option></select></label>
 <label data-board class="wide" hidden>编程语言（留空为全部）<input name="language" maxlength="60" placeholder="如 python、typescript、c++"></label>
-<small data-board class="board-help" hidden>按 GitHub 原榜顺序展示，项目数以实际榜单为限。仅本期发布的版本参与 AI 选题。保存后可在<a class="trend-link" href="/dashboard">任务面板</a>单独刷新榜单。</small>
+<small data-board class="board-help" hidden>按 GitHub 原榜顺序全量展示。热榜与新闻分开，热榜项目不会进入 AI 新闻选题。保存后可在<a class="trend-link" href="/dashboard">任务面板</a>单独刷新榜单。</small>
 </template>
 <template id="channel">
 <label>渠道类型<select name="type"><option value="feishu">飞书</option><option value="dingtalk">钉钉</option><option value="wecom">企业微信</option><option value="slack">Slack</option><option value="discord">Discord</option><option value="webhook">通用 Webhook</option></select></label>
@@ -295,12 +295,12 @@ function addRow(values,existing){
     function updateBoard(){
       const board=kind.value==='github_trending'
       for(const field of grid.querySelectorAll('[data-board]'))field.hidden=!board
-      node.querySelector('.limit').textContent=board?'上榜项目数（1–50）':'单源上限'
+      node.querySelector('.limit').textContent=board?'兼容字段（不截断）':'单源上限'
       if(board){
         if(!url.readOnly)originalURL=url.value
         const slug=language.value.trim().toLowerCase().replaceAll(' ','-')
         url.value='https://github.com/trending'+(slug?'/'+encodeURIComponent(slug).replaceAll('%2B','+'):'')+'?since='+since.value
-        details.textContent=since.selectedOptions[0].textContent+' · '+(slug||'全部语言')+' · 前 '+(field('max_items').value||$('#source_pool [name=default_max_items]').value)+' 名'
+        details.textContent=since.selectedOptions[0].textContent+' · '+(slug||'全部语言')+' · 全量项目'
       }else{
         if(url.readOnly)url.value=originalURL
         details.textContent=tier.selectedOptions[0]?.textContent+' · 优先级 '+(field('priority').value||50)
