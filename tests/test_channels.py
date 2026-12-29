@@ -148,6 +148,63 @@ class ChannelTests(unittest.TestCase):
         self.assertEqual(original.read_bytes(), b"sent")
         self.assertEqual(original.with_name(f"{self.slot.key}-revised.state").read_bytes(), b"sent")
 
+    def test_explicit_reissue_once_for_existing_and_new_bots(self):
+        self.enterContext(patch.object(digest, "ROOT", self.root))
+        self.enterContext(patch.object(config, "load_settings", return_value=self.settings))
+        issue = self.issue([self.row(1)])
+        draft = self.root / "draft.json"
+        digest.write_file(draft, json.dumps(dict(issue, _reissue="untrusted")))
+        self.assertNotIn("_reissue", digest.validate(digest.read_json(draft)))
+        archive = digest.issue_path(self.slot.day, "archive")
+        digest.write_file(archive, json.dumps(issue))
+        before = archive.read_bytes()
+        bots = [dict(id=name, type="feishu", enabled=True, webhook=f"https://example.org/{name}")
+                for name in ("main", "new1", "new2")]
+        markers = self.root / ".notify"
+        (markers / "main").mkdir(parents=True)
+        for suffix in ("", "-revised"):
+            (markers / "main" / f"{self.slot.key}{suffix}.state").write_bytes(b"sent")
+        with patch.object(notify, "channels", return_value=bots), \
+                patch.object(notify.feishu, "post", return_value=(0, "")) as post:
+            result = digest.publish(draft, self.slot.due, reissue="reader")["notifications"]
+            self.assertEqual([x["status"] for x in result["channels"]], ["sent"] * 3)
+            self.assertEqual([c.args[0] for c in post.call_args_list], [c["webhook"] for c in bots])
+            self.assertTrue(all("【测试】" not in c.args[1].decode() for c in post.call_args_list))
+            with self.assertRaisesRegex(ValueError, "已登记"):
+                digest.publish(draft, self.slot.due, reissue="reader")
+            self.assertEqual(notify.deliver(self.root, issue)["status"], "already_sent")
+            self.assertEqual(post.call_count, 3)
+        self.assertEqual(archive.read_bytes(), before)
+        receipt = markers / ".reissues" / f"{self.slot.key}-reissue-reader.json"
+        self.assertEqual(digest.read_json(receipt)["channels"], result["channels"])
+        self.assertNotIn("example.org", receipt.read_text(encoding="utf-8"))
+        for suffix in ("", "-revised", "-reissue-reader"):
+            self.assertEqual((markers / "main" / f"{self.slot.key}{suffix}.state").read_bytes(), b"sent")
+
+    def test_reissue_requires_unchanged_archive_and_never_retries_a_failed_request(self):
+        self.enterContext(patch.object(digest, "ROOT", self.root))
+        self.enterContext(patch.object(config, "load_settings", return_value=self.settings))
+        issue = self.issue([self.row(1)])
+        archive = digest.issue_path(self.slot.day, "archive")
+        draft = self.root / "draft.json"
+        digest.write_file(draft, json.dumps(issue))
+        deliver = self.enterContext(patch.object(notify, "deliver", return_value={"status": "unknown"}))
+        with self.assertRaisesRegex(ValueError, "当期"):
+            digest.publish(draft, self.slot.due, reissue="reader")
+        self.assertFalse(archive.exists())
+        digest.write_file(archive, json.dumps(issue))
+        with self.assertRaisesRegex(ValueError, "批次"):
+            digest.publish(draft, self.slot.due, reissue="../reader")
+        digest.write_file(draft, json.dumps(dict(issue, note="另一份导读")))
+        with self.assertRaisesRegex(ValueError, "归档不同"):
+            digest.publish(draft, self.slot.due, reissue="reader")
+        deliver.assert_not_called()
+        digest.write_file(draft, json.dumps(issue))
+        self.assertEqual(digest.publish(draft, self.slot.due, reissue="reader")["notifications"]["status"], "unknown")
+        with self.assertRaisesRegex(ValueError, "已登记"):
+            digest.publish(draft, self.slot.due, reissue="reader")
+        deliver.assert_called_once()
+
     def test_paginated_headlines_preserve_channel_order_and_single_lead(self):
         issue = self.issue([self.row(i, source_name=f"栏目{i//5}") for i in range(30)])
         issue["note"] = "这里是本期唯一的导读。"

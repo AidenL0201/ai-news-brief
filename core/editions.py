@@ -17,13 +17,21 @@ def issue_key(issue):
     return str(day) + ("-evening" if edition == "evening" else "")
 
 
+def reissue_key(issue, batch):
+    if not isinstance(batch, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", batch):
+        raise ValueError("重发批次须为 1 至 48 位小写字母、数字或连字符，不能以连字符开头")
+    return f"{issue_key(issue)}-reissue-{batch}"
+
+
 def delivery_key(issue, folder):
-    # One independent claim for a formally reissued edition. Keep the original
-    # claim intact and never include the internal distinction in the card.
+    # New destinations need an ordinary claim. Only a confirmed previous
+    # delivery can use a separate claim for an operator-authorized repeat.
     key = issue_key(issue)
-    if issue.get("_revised"):
+    if issue.get("_revised") or "_reissue" in issue:
         try:
             if (folder / f"{key}.state").read_bytes() == b"sent":
+                if "_reissue" in issue:
+                    return reissue_key(issue, issue["_reissue"])
                 return key + "-revised"
         except OSError:
             pass

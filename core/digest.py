@@ -14,7 +14,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from . import db, feishu
 from . import notify, config, notification_trending, trending
-from .editions import CN, DAY, Schedule, issue_key, title, LABELS
+from .editions import CN, DAY, Schedule, issue_key, reissue_key, title, LABELS
 from .feishu_card import DEFAULT_TEMPLATE, prepare_pages, TEMPLATES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -242,7 +242,24 @@ def rebuild(issues: list[dict]) -> None:
     write_reader(issues, trending.public_boards(config.load_settings()))
 
 
-def publish(draft: Path, now: datetime, *, revised=False) -> dict:
+def _reissue(issue: dict, batch: str, now: datetime) -> dict:
+    # Reserve the whole batch before contacting any destination. Even a crash,
+    # rejected webhook or later config change must not replay this request.
+    receipt = ROOT / ".notify" / ".reissues" / (reissue_key(issue, batch) + ".json")
+    receipt.parent.mkdir(parents=True, exist_ok=True)
+    audit = {"issue": issue_key(issue), "batch": batch, "started": now.isoformat()}
+    try:
+        with receipt.open("x", encoding="utf-8") as handle:
+            json.dump(dict(audit, status="pending"), handle)
+    except FileExistsError:
+        raise ValueError("该重发批次已登记，请核对回执，未重复发送") from None
+    result = notify.deliver(ROOT, dict(issue, _reissue=batch))
+    audit.update(finished=datetime.now(CN).isoformat(), **result)
+    write_file(receipt, json.dumps(audit, ensure_ascii=False, indent=2) + "\n")
+    return result
+
+
+def publish(draft: Path, now: datetime, *, revised=False, reissue=None) -> dict:
     raw = read_json(draft)
     day = date.fromisoformat(require_text(raw, "date"))
     plan = Schedule(config.load_settings())
@@ -264,6 +281,15 @@ def publish(draft: Path, now: datetime, *, revised=False) -> dict:
     if datetime.fromisoformat(issue["through"]) > now:
         raise ValueError("该期尚未到截稿时间")
     archive = issue_path(day, "archive", edition)
+    if reissue is not None:
+        if revised or not previous or not previous["items"] or key != plan.latest(now).key:
+            raise ValueError("仅支持明确重发当期非空归档")
+        if issue != {**expected, "edition": edition, **previous}:
+            raise ValueError("重发稿件与归档不同，未发送")
+        delivery = _reissue(previous, reissue, now)
+        return {"date": issue["date"], "edition": edition, "count": len(issue["items"]),
+                "already_published": True, "reissue": reissue, "notifications": delivery,
+                "feishu": delivery, "daily": str(issue_path(day, "daily", edition)), "index": str(ROOT / "index.html")}
     replaced_empty = False
     if previous is not None:
         if issue != {**expected, "edition": edition, **previous}:
