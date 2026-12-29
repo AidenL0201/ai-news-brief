@@ -153,7 +153,7 @@ def trending_boards(urls):
 
 def source_pool_status(statuses: list[dict]) -> str:
     failures = sum(not s["ok"] for s in statuses)
-    if failures or any(s.get("warning") or s.get("upstream_errors") for s in statuses):
+    if failures or any(s.get("warning") or s.get("upstream_errors") or s.get("upstream_error") for s in statuses):
         return "failed" if failures == len(statuses) else "partial"
     return "collected"
 

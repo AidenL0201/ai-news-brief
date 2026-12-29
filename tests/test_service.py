@@ -173,6 +173,27 @@ class ServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(service.PoolError, "所有渠道采集失败"):
             service.select_batch(batch["id"], settings=settings, now=slot.end)
 
+    def test_empty_model_result_recovers_a_verifiable_candidate(self):
+        root = self.path.parent
+        self.enterContext(patch.object(service.news, "ROOT", root))
+        settings = config.Settings("key", selection_min_items=1, selection_max_items=3)
+        slot = Schedule(settings).slot(date(2026, 1, 2), "morning")
+        candidate = {
+            "title": "Example SDK v1.2.3",
+            "url": "https://github.com/example/sdk/releases/tag/v1.2.3",
+            "published_at": slot.end.isoformat(),
+            "summary": "Release v1.2.3 adds a documented API change.",
+            "source_kind": "github", "source_name": "Example SDK Releases",
+            "source_tier": "release", "source_priority": 90,
+        }
+        batch = {"status": "collected", "entries": [candidate]}
+        with patch.object(service.llm, "chat_json", side_effect=[{"items": []}, {"items": []}]) as chat:
+            issue, count = service._edit(batch, slot, settings)
+        self.assertEqual(count, 1)
+        self.assertEqual(len(issue["items"]), 1)
+        self.assertIn("Example SDK", issue["items"][0]["title"])
+        self.assertEqual(chat.call_count, 2)
+
     def test_preview_uses_current_cutoff_and_does_not_save_production_state(self):
         root = self.path.parent
         self.enterContext(patch.object(service, "ROOT", root))

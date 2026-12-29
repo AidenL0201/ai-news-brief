@@ -243,11 +243,13 @@ def save(root, data):
             if "sources" in row:
                 _save_sources(cfg, row["sources"])
         elif section == "selection":
-            low, high = _integer(row, "min_items", 15), _integer(row, "max_items", 15)
-            if low > high:
-                raise Invalid("目标下限不能大于日报上限")
+            low, target, high = (_integer(row, "min_items", 15),
+                                 _integer(row, "target_items", 8),
+                                 _integer(row, "max_items", 15))
+            if not low <= target <= high:
+                raise Invalid("最低条数、目标条数和日报上限必须按顺序设置")
             selection = cfg.setdefault("selection", {})
-            selection.update(min_items=low, max_items=high)
+            selection.update(min_items=low, target_items=target, max_items=high)
             for key in ("prefer_tiers", "interests", "avoid"):
                 if key in row:
                     try:

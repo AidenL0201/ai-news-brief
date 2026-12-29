@@ -72,9 +72,11 @@ python -X utf8 app.py
 }
 ```
 
-`tier` 可用 `official`、`release`、`analysis`、`curated_x` 或 `priority_x`。`max_items` 用来限制单个源占用的候选数量。`max_candidates` 限制整个新闻池进入 AI 筛选前的候选总量。`selection.max_items` 控制日报最多保留多少条。
+`tier` 可用 `official`、`release`、`analysis`、`curated_x` 或 `priority_x`。`max_items` 用来限制单个源占用的候选数量。`max_candidates` 限制整个新闻池进入 AI 筛选前的候选总量。`selection.min_items` 是硬下限，`selection.target_items` 是证据充足时优先达到的目标，`selection.max_items` 控制日报最多保留多少条；目标不是硬凑数。
 
-X 账号使用 `https://x.com/<账号>` 格式。服务通过公开时间线接口读取，不需要登录、Cookie 或密码。公开时间线可能触发限流，因此默认层使用 GitHub Actions 生成的 Follow Builders X精选 JSON 作为聚合补充，并保留 `@thsottiaux` 的单账号兜底。默认来源按 `official`、`release`、`analysis` 和 `curated_x` 分层，每个源有独立条数上限，避免高频 X 帖子挤掉官方更新。已有自定义来源列表或旧版 RSS 列表时，沿用原有配置。
+X 账号使用 `https://x.com/<账号>` 格式。服务通过公开时间线接口读取，不需要登录、Cookie 或密码。公开时间线可能触发限流，因此默认层使用 GitHub Actions 生成的 Follow Builders X精选 JSON 作为聚合补充，并保留 `@thsottiaux` 的单账号兜底。直连返回 `429` 时，服务会按账号从 Follow Builders 快照自动回退，同时在渠道状态中标记 `upstream_error=rate_limited` 和 `fallback=follow-builders-x`。Tibo 的帖子只作为一手线索：编辑必须区分新模型、版本/权重变化和 reset，不得把 reset 推断成新模型。默认来源按 `official`、`release`、`analysis` 和 `curated_x` 分层，每个源有独立条数上限，避免高频 X 帖子挤掉官方更新。已有自定义来源列表或旧版 RSS 列表时，沿用原有配置。
+
+默认池还包含 arXiv `cs.AI`、`cs.LG`、`cs.CL` 和 `cs.RO` RSS。论文源用于发现研究进展，日报仍要求核对论文原文、版本和是否为预印本；GitHub、Hugging Face、Hacker News 等热榜只用于发现，不替代一手证据。知乎热榜、微博热搜和普通媒体聚合不作为默认证据源，除非能回溯到官方公告、论文或代码发布。
 
 GitHub 生成的聚合 JSON 只用于发现和补充线索，候选仍保留原始帖子链接。官方公告、正式 release 和项目原始 changelog 的优先级高于 X 或媒体二次报道。每次采集都会记录各源的成功、条数和失败原因，便于定位某个账号是否被限流。
 

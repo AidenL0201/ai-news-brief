@@ -13,7 +13,7 @@ from . import trending
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = ROOT / "config.json"
 DEFAULT_NEWS_SOURCES = tuple(json.loads(Path(__file__).with_name("sources.json").read_text(encoding="utf-8")))
-SOURCE_KINDS = ("rss", "release", "github", trending.KIND, "json_x", "x")
+SOURCE_KINDS = ("rss", "release", "github", trending.KIND, "json", "json_x", "x")
 TIERS = ("official", "release", "priority_x", "curated_x", "analysis", "custom")
 INTERESTS = ("Codex 和 AI 编程", "智能体与开发工具", "模型新能力和实际用法", "产品上线、价格和使用额度")
 AVOID = ("日常闲聊和营销预告", "无实质变化的版本更新", "无产品进展的投融资消息")
@@ -42,13 +42,15 @@ class Settings:
     source_pool_max_candidates: int = 80
     source_pool_default_max_items: int = 12
     selection_min_items: int = 1
+    selection_target_items: int = 8
     selection_max_items: int = 15
     selection_prefer_tiers: tuple[str, ...] = TIERS
     selection_interests: tuple[str, ...] = INTERESTS
     selection_avoid: tuple[str, ...] = AVOID
 
     def selection(self):
-        return dict(min_items=self.selection_min_items, max_items=self.selection_max_items,
+        return dict(min_items=self.selection_min_items, target_items=self.selection_target_items,
+                    max_items=self.selection_max_items,
                     prefer_tiers=list(self.selection_prefer_tiers), interests=list(self.selection_interests),
                     avoid=list(self.selection_avoid))
 
@@ -148,6 +150,8 @@ def parse_settings(cfg: dict) -> Settings:
     selection_min_items = _bounded_int(selection.get("min_items", 1), 1, 1, 15)
     selection_max_items = _bounded_int(selection.get("max_items", 15), 15, 1, 15)
     selection_max_items = max(selection_min_items, selection_max_items)
+    selection_target_items = _bounded_int(selection.get("target_items", 8), 8,
+                                          selection_min_items, selection_max_items)
     schedule = cfg.get("schedule") if isinstance(cfg.get("schedule"), dict) else {}
     return Settings(
         api_key=api_key,
@@ -171,6 +175,7 @@ def parse_settings(cfg: dict) -> Settings:
         source_pool_max_candidates=_bounded_int(raw_pool.get("max_candidates", 80), 80, 1, 500),
         source_pool_default_max_items=_bounded_int(raw_pool.get("default_max_items", 12), 12, 1, 50),
         selection_min_items=selection_min_items,
+        selection_target_items=selection_target_items,
         selection_max_items=selection_max_items,
         selection_prefer_tiers=selection_list(selection.get("prefer_tiers", TIERS), "prefer_tiers"),
         selection_interests=selection_list(selection.get("interests", INTERESTS), "interests"),

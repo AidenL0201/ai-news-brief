@@ -125,11 +125,12 @@ def _request_bytes(url: str, *, attempts: int = 1) -> bytes:
     return b""
 
 
-def _fetch_xml_entries(url: str, since: datetime, until: datetime) -> list[dict]:
+def _fetch_xml_entries(url: str, since: datetime, until: datetime, *, use_updated: bool = False) -> tuple[list[dict], dict]:
     root = ET.fromstring(_request_bytes(url))
     if root.tag.rsplit("}", 1)[-1].lower() not in ("rss", "feed", "rdf"):
         raise FeedError("invalid_xml")
     rows = []
+    latest = None
     for item in root.iter():
         if item.tag.rsplit("}", 1)[-1] not in ("item", "entry"):
             continue
@@ -139,14 +140,22 @@ def _fetch_xml_entries(url: str, since: datetime, until: datetime) -> list[dict]
         fields = {n.tag.rsplit("}", 1)[-1]: _text(n) for n in item}
         stamp = _date(fields.get("published") or fields.get("pubDate") or fields.get("date"))
         summary = _text(next((n for n in item if n.tag.rsplit("}", 1)[-1] in ("description", "summary", "content")), None))
-        if not stamp and fields.get("updated"):
-            # A modification alone does not establish a first publication date.
+        if not stamp and use_updated:
+            # GitHub's release Atom feed exposes the release timestamp as updated.
+            stamp = _date(fields.get("updated"))
+        if not stamp:
+            # A modification alone does not establish a first publication date
+            # for ordinary RSS and Atom feeds.
             continue
+        latest = max(latest, stamp) if latest else stamp
         if title and link and stamp and since < stamp <= until:
             rows.append({"title": title, "url": link,
                          "published_at": stamp.astimezone(CN).isoformat(timespec="seconds"),
                          "summary": summary[:800], "feed": url})
-    return rows
+    meta = {"matched": len(rows)}
+    if latest and latest < until.astimezone(timezone.utc) and not rows:
+        meta["warning"] = "feed_older_than_window_end"
+    return rows, meta
 
 
 def _tweet_from_entry(entry: dict) -> dict | None:
@@ -210,21 +219,58 @@ def _fetch_x_entries(url: str, since: datetime, until: datetime) -> list[dict]:
 def _fetch_json_x_entries(url: str, since: datetime, until: datetime) -> tuple[list[dict], dict]:
     payload = json.loads(_request_bytes(url).decode("utf-8"))
     rows = []
+    latest_tweet = None
     if not isinstance(payload, dict) or not isinstance(payload.get("x"), list):
         raise FeedError("invalid_x_feed")
     for profile in payload["x"]:
         if not isinstance(profile, dict):
             continue
         handle = str(profile.get("handle") or "").strip().lstrip("@")
-        rows.extend(_rows_from_tweets(profile.get("tweets", []), since, until, url, handle))
+        tweets = profile.get("tweets", [])
+        for tweet in tweets if isinstance(tweets, list) else []:
+            stamp = _date(str(tweet.get("createdAt") or tweet.get("created_at") or tweet.get("created") or "")) if isinstance(tweet, dict) else None
+            if stamp and (latest_tweet is None or stamp > latest_tweet):
+                latest_tweet = stamp
+        rows.extend(_rows_from_tweets(tweets, since, until, url, handle))
     generated = _date(str(payload.get("generatedAt") or "")) if isinstance(payload, dict) else None
     meta = {}
     if generated:
         meta["generated_at"] = generated.astimezone(CN).isoformat(timespec="seconds")
-        if generated < until.astimezone(timezone.utc):
+    if latest_tweet:
+        meta["latest_tweet_at"] = latest_tweet.astimezone(CN).isoformat(timespec="seconds")
+        if latest_tweet < until.astimezone(timezone.utc) and not rows:
             meta["warning"] = "feed_older_than_window_end"
     if isinstance(payload, dict) and payload.get("errors"):
         meta["upstream_errors"] = len(payload["errors"]) if isinstance(payload["errors"], list) else 1
+    return rows, meta
+
+
+def _fetch_json_entries(url: str, since: datetime, until: datetime) -> tuple[list[dict], dict]:
+    payload = json.loads(_request_bytes(url).decode("utf-8"))
+    if isinstance(payload, dict):
+        payload = payload.get("papers") or payload.get("data") or []
+    if not isinstance(payload, list):
+        raise FeedError("invalid_json_feed")
+    rows = []
+    latest = None
+    for entry in payload:
+        if not isinstance(entry, dict):
+            continue
+        paper = entry.get("paper") if isinstance(entry.get("paper"), dict) else entry
+        stamp = _date(entry.get("publishedAt") or paper.get("publishedAt"))
+        if stamp and (latest is None or stamp > latest):
+            latest = stamp
+        paper_id = str(paper.get("id") or "").strip()
+        title = str(entry.get("title") or paper.get("title") or "").strip()
+        summary = str(entry.get("summary") or paper.get("summary") or "").strip()
+        if not stamp or not paper_id or not title or not since < stamp <= until:
+            continue
+        rows.append({"title": title, "url": f"https://huggingface.co/papers/{paper_id}",
+                     "published_at": stamp.astimezone(CN).isoformat(timespec="seconds"),
+                     "summary": summary[:800], "feed": url})
+    meta = {"matched": len(rows)}
+    if latest and latest < until.astimezone(timezone.utc) and not rows:
+        meta["warning"] = "feed_older_than_window_end"
     return rows, meta
 
 
@@ -345,15 +391,31 @@ def _fetch_source(spec, since, until, watched, releases_for):
     if urlsplit(url).scheme not in {"https", "http"}:
         raise FeedError("invalid_url")
     if kind == "x":
-        rows = _fetch_x_entries(url, since, until)
+        try:
+            rows = _fetch_x_entries(url, since, until)
+        except HTTPError as exc:
+            # X's public syndication endpoint is frequently rate limited. Use
+            # the curated snapshot as a read-only fallback for the same handle;
+            # keep the upstream error visible so diagnostics do not imply that
+            # the direct account request succeeded.
+            if _safe_error(exc) != "rate_limited":
+                raise
+            handle = urlsplit(url).path.strip("/").split("/", 1)[0].lower()
+            fallback_rows, fallback_meta = _fetch_json_x_entries(FOLLOW_BUILDERS_X_FEED, since, until)
+            rows = [row for row in fallback_rows if row.get("handle", "").lower() == handle]
+            meta.update(fallback_meta)
+            meta["fallback"] = "follow-builders-x"
+            meta["upstream_error"] = "rate_limited"
     elif kind == "json_x":
         rows, meta = _fetch_json_x_entries(url, since, until)
+    elif kind == "json":
+        rows, meta = _fetch_json_entries(url, since, until)
     elif kind == trending.KIND:
         rows, meta = _trending_releases(spec, releases_for)
     elif kind == "github":
         rows = releases_for(url).result()
     elif kind in {"rss", "release"}:
-        rows = _fetch_xml_entries(url, since, until)
+        rows, meta = _fetch_xml_entries(url, since, until, use_updated=kind == "release")
     else:
         raise FeedError("unsupported_kind")
     valid = {}

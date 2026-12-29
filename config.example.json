@@ -52,6 +52,56 @@
         "enabled": true
       },
       {
+        "id": "huggingface-daily-papers",
+        "name": "Hugging Face Daily Papers",
+        "url": "https://huggingface.co/api/daily_papers?limit=50&sort=publishedAt",
+        "kind": "json",
+        "tier": "analysis",
+        "priority": 85,
+        "max_items": 8,
+        "enabled": true
+      },
+      {
+        "id": "arxiv-ai",
+        "name": "arXiv cs.AI",
+        "url": "https://export.arxiv.org/rss/cs.AI",
+        "kind": "rss",
+        "tier": "analysis",
+        "priority": 70,
+        "max_items": 4,
+        "enabled": true
+      },
+      {
+        "id": "arxiv-ml",
+        "name": "arXiv cs.LG",
+        "url": "https://export.arxiv.org/rss/cs.LG",
+        "kind": "rss",
+        "tier": "analysis",
+        "priority": 70,
+        "max_items": 4,
+        "enabled": true
+      },
+      {
+        "id": "arxiv-cl",
+        "name": "arXiv cs.CL",
+        "url": "https://export.arxiv.org/rss/cs.CL",
+        "kind": "rss",
+        "tier": "analysis",
+        "priority": 65,
+        "max_items": 3,
+        "enabled": true
+      },
+      {
+        "id": "arxiv-ro",
+        "name": "arXiv cs.RO",
+        "url": "https://export.arxiv.org/rss/cs.RO",
+        "kind": "rss",
+        "tier": "analysis",
+        "priority": 65,
+        "max_items": 3,
+        "enabled": true
+      },
+      {
         "id": "github-trending",
         "name": "GitHub 热榜",
         "url": "https://github.com/trending?since=daily",
@@ -214,6 +264,16 @@
         "enabled": true
       },
       {
+        "id": "hacker-news-ai",
+        "name": "Hacker News AI",
+        "url": "https://hnrss.org/newest?q=AI",
+        "kind": "rss",
+        "tier": "analysis",
+        "priority": 45,
+        "max_items": 5,
+        "enabled": true
+      },
+      {
         "id": "follow-builders-x",
         "name": "Follow Builders X精选",
         "url": "https://raw.githubusercontent.com/zarazhangrui/follow-builders/main/feed-x.json",
@@ -237,6 +297,7 @@
   },
   "selection": {
     "min_items": 1,
+    "target_items": 8,
     "max_items": 15,
     "prefer_tiers": [
       "official",

@@ -56,7 +56,7 @@ async function loadPool(){
   const box=document.getElementById('pool')
   const batch=data.batch
   if(!batch){box.textContent='本期还没有采集批次。';return}
-  const bad=batch.statuses.filter(x=>!x.ok||x.warning||x.upstream_errors)
+  const bad=batch.statuses.filter(x=>!x.ok||x.warning||x.upstream_errors||x.upstream_error)
   box.innerHTML=''
   const head=document.createElement('p')
   head.className='muted'
@@ -86,6 +86,8 @@ async function loadPool(){
       if(item.warning)parts.push(reason(item.warning))
       if(item.release_errors)parts.push('版本查询失败 '+Object.entries(item.release_errors).map(([repo,err])=>repo+' ('+reason(err)+')').join('、'))
       else if(item.upstream_errors)parts.push('上游错误 '+item.upstream_errors+' 个')
+      if(item.upstream_error)parts.push('上游错误 '+item.upstream_error)
+      if(item.fallback)parts.push('已回退 '+item.fallback)
       p.textContent=parts.join(' · ')
       details.append(p)
     }

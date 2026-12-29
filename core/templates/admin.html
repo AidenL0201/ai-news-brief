@@ -88,7 +88,8 @@ textarea{resize:vertical;min-height:88px}
 <h2>AI 选题</h2>
 <p>调整偏好后，可在<a href="/dashboard" style="color:#08765e">任务面板</a>用同一批候选重新生成草稿。AI 会合并同一事件，排除重复、无依据的消息，按实际影响排序。</p>
 <div class="grid">
-<label>目标下限（不足时不凑数）<input type="number" min="1" max="15" name="min_items" required></label>
+<label>最低条数（硬下限）<input type="number" min="1" max="15" name="min_items" required></label>
+<label>目标条数（优先达到）<input type="number" min="1" max="15" name="target_items" required></label>
 <label>日报条数上限<input type="number" min="1" max="15" name="max_items" required></label>
 <label class="wide">重点关注（每行一项）<textarea rows="4" name="interests"></textarea></label>
 <label class="wide">尽量避开（每行一项）<textarea rows="3" name="avoid"></textarea></label>
@@ -150,7 +151,7 @@ textarea{resize:vertical;min-height:88px}
 <template id="source">
 <label class="wide">来源名称<input name="name" required></label>
 <label class="address">订阅地址<input name="url" type="url" placeholder="RSS/Atom 地址或 https://x.com/账号" required></label>
-<label>渠道类型<select name="kind"><option value="">自动识别</option><option value="rss">RSS / Atom</option><option value="release">Atom 版本发布</option><option value="github">GitHub Releases API</option><option value="github_trending">GitHub 热榜</option><option value="x">公开 X 账号</option><option value="json_x">Follow Builders</option></select></label>
+<label>渠道类型<select name="kind"><option value="">自动识别</option><option value="rss">RSS / Atom</option><option value="release">Atom 版本发布</option><option value="github">GitHub Releases API</option><option value="github_trending">GitHub 热榜</option><option value="x">公开 X 账号</option><option value="json">JSON 研究源</option><option value="json_x">Follow Builders</option></select></label>
 <label>来源分层<select name="tier"><option value="custom">自定义</option><option value="official">官方</option><option value="release">版本发布</option><option value="analysis">媒体</option><option value="priority_x">关注账号</option><option value="curated_x">X 精选</option></select></label>
 <label>优先级（0–100）<input type="number" name="priority" min="0" max="100" placeholder="50"></label>
 <label><span class="limit">单源上限</span><input type="number" name="max_items" min="1" max="50" placeholder="使用默认值"></label>
@@ -222,7 +223,7 @@ function renderPreview(data){
   previewElement(result,'h3',`${window.date} · ${edition}预览`)
   previewElement(result,'p',`北京时间 ${stamp(window.after)} 至 ${stamp(window.through)}`)
   const details=document.createElement('details')
-  const failed=data.sources.filter(source=>!source.ok||source.warning||source.upstream_errors).length
+  const failed=data.sources.filter(source=>!source.ok||source.warning||source.upstream_errors||source.upstream_error).length
   previewElement(details,'summary',`采集渠道 · ${data.sources.length} 个${failed?' · '+failed+' 个异常':''}`)
   details.open=failed>0
   const list=document.createElement('ul')
@@ -231,6 +232,8 @@ function renderPreview(data){
     const parts=[source.name,source.ok?`入池 ${source.count} 条`:`采集失败（${source.error||'未知原因'}）`]
     if(source.warning)parts.push(source.warning)
     if(source.upstream_errors)parts.push(`上游异常 ${source.upstream_errors} 个`)
+    if(source.upstream_error)parts.push(`上游异常 ${source.upstream_error}`)
+    if(source.fallback)parts.push(`已回退 ${source.fallback}`)
     previewElement(list,'li',parts.join(' · '))
   }
   result.append(details)
