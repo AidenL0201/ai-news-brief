@@ -90,6 +90,21 @@ class FeishuTests(unittest.TestCase):
         self.assertEqual(len(panel["elements"]), 2)
         self.assertEqual(self.marker.read_text(), "sent")
 
+    def test_test_mode_can_repeat_without_production_marker(self):
+        self.enable()
+        first = feishu.deliver(self.root, self.issue, test_mode=True)
+        second = feishu.deliver(self.root, self.issue, test_mode=True)
+        self.assertEqual(first["status"], "sent")
+        self.assertEqual(second["status"], "sent")
+        self.assertTrue(first["test_mode"])
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.https.call_count, 2)
+        self.assertIn("【测试】", json.loads(self.http.request.call_args.args[2])["card"]["header"]["title"]["content"])
+        self.assertEqual(self.publish()["status"], "sent")
+        self.assertEqual(news.feishu_command("send", self.day, test_mode=True)["feishu"]["status"], "sent")
+        self.assertEqual(news.feishu_command("send", self.day)["feishu"]["status"], "already_sent")
+        self.assertEqual(self.marker.read_bytes(), b"sent")
+
     def test_focus_layout_preserves_order_and_never_repeats_a_story(self):
         for count in (1, 2, 3, 4, 5, 10, 15):
             with self.subTest(count=count):
@@ -142,6 +157,8 @@ class FeishuTests(unittest.TestCase):
         actual, template = cards.prepare(issue, "full", boards=[BOARD])
         self.assertEqual(actual, original)
         self.assertEqual(template, "full")
+        with self.assertRaises(ValueError):
+            cards.prepare(issue, "full", boards=[BOARD], require_trending=True)
 
     def test_no_send_for_backfill_empty_or_invalid(self):
         self.enable()

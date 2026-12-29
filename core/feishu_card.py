@@ -124,9 +124,11 @@ def build(issue: dict, template: str) -> dict:
     return {"msg_type": "interactive", "card": card}
 
 
-def prepare(issue: dict, template: str, *, boards=()) -> tuple[dict, str]:
+def prepare(issue: dict, template: str, *, boards=(), require_trending=False) -> tuple[dict, str]:
     if template not in TEMPLATES:
         raise ValueError("template 须为 focus、headlines 或 full")
+    if require_trending and not boards:
+        raise ValueError("没有可用热榜快照，未发送测试消息")
     # Keep one notification per issue. Never cut a URL, a sentence or a JSON body.
     for variant in dict.fromkeys((template, "headlines")):
         payload = build(issue, variant)
@@ -139,6 +141,8 @@ def prepare(issue: dict, template: str, *, boards=()) -> tuple[dict, str]:
                         for row in board["items"]]
                 blocks.append(panel(heading, [md(f"{metadata} · {link('查看榜单', board['url'])}"), *rows]))
                 if len(encode(payload)) + SIGNATURE_BYTES > MAX_BYTES:
+                    if require_trending:
+                        raise ValueError("热榜无法完整放入测试卡片，未发送")
                     blocks.pop()
             return payload, variant
     raise ValueError("标题版仍超过飞书单条消息大小限制，未推送")

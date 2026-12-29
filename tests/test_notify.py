@@ -1,4 +1,5 @@
 """Tests for configurable notification channels."""
+from datetime import date
 import json
 from pathlib import Path
 import sqlite3
@@ -6,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from core import notify
+from core import digest, notify
 
 
 BOARD = dict(url="https://github.com/trending?since=daily", since="daily", language="",
@@ -37,8 +38,75 @@ class NotifyTests(unittest.TestCase):
             self.assertEqual(result["status"], "sent")
             self.assertEqual(post.call_count, 2)
             again = notify.deliver(self.root, self.issue)
-            self.assertEqual(again["status"], "sent")
+            self.assertEqual(again["status"], "already_sent")
             self.assertTrue(all(x["status"] == "already_sent" for x in again["channels"][:2]))
+
+    def test_test_mode_does_not_consume_production_markers(self):
+        self.config.write_text(json.dumps({"notifications": [
+            {"id": "hook", "type": "webhook", "enabled": True, "webhook": "https://example.org/hook"}
+        ]}), encoding="utf-8")
+        with patch.object(notify, "_post", return_value=(200, "")) as post:
+            first = notify.deliver(self.root, self.issue, test_mode=True)
+            second = notify.deliver(self.root, self.issue, test_mode=True)
+            self.assertEqual(first["status"], "sent")
+            self.assertEqual(second["status"], "sent")
+            self.assertTrue(first["channels"][0]["test_mode"])
+            self.assertTrue(post.call_args.args[1]["title"].startswith("【测试】"))
+            self.assertFalse((self.root / ".notify").exists())
+            self.assertEqual(post.call_count, 2)
+            normal = notify.deliver(self.root, self.issue)
+            self.assertEqual(normal["status"], "sent")
+            self.assertNotIn("【测试】", post.call_args.args[1]["title"])
+            self.assertTrue((self.root / ".notify" / "hook" / "2026-01-02.state").exists())
+
+    def test_test_draft_targets_one_channel_without_touching_sent_archive(self):
+        channel = dict(id="card", type="feishu", enabled=True,
+                       webhook="https://open.feishu.cn/open-apis/bot/v2/hook/mock-id")
+        self.config.write_text(json.dumps({"notifications": [channel, dict(channel, id="other"),
+                                                               dict(channel, id="off", enabled=False)]}), encoding="utf-8")
+        marker = self.root / ".notify" / "card" / "2026-01-02.state"
+        marker.parent.mkdir(parents=True)
+        marker.write_bytes(b"sent")
+        day = date.fromisoformat(self.issue["date"])
+        draft = self.root / "drafts" / "2026-01-02.json"
+        draft.parent.mkdir()
+        draft.write_text(json.dumps(self.issue), encoding="utf-8")
+        board = dict(BOARD, items=[dict(rank=rank, repo=f"org/tool{rank}") for rank in range(1, 12)])
+        with patch.object(digest, "ROOT", self.root), patch.object(notify.feishu, "post", return_value=(0, "")) as post, \
+                patch.object(notify.notification_trending, "load_boards", return_value=[board]), \
+                patch.object(notify, "_claim", side_effect=AssertionError):
+            for options in (dict(draft=True), dict(test_mode=True, draft=True),
+                            dict(test_mode=True, draft=True, channel_id="off")):
+                with self.assertRaises(ValueError):
+                    digest.notify_command("send", day, **options)
+            post.assert_not_called()
+            options = dict(test_mode=True, channel_id="card", draft=True, include_trending=True)
+            result = digest.notify_command("send", day, **options)
+            self.assertEqual(result["source"], "draft")
+            self.assertEqual(result["notifications"]["channels"][0]["id"], "card")
+            card = json.loads(post.call_args.args[1])["card"]
+            self.assertIn("【测试】", card["header"]["title"]["content"])
+            self.assertIn("【测试】", card["config"]["summary"]["content"])
+            self.assertEqual(len(card["body"]["elements"][-1]["elements"]), 12)
+            draft.write_text(json.dumps(dict(self.issue, edition="evening")), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                digest.notify_command("send", day, **options)
+            post.assert_called_once()
+        self.assertEqual(marker.read_bytes(), b"sent")
+        self.assertFalse((self.root / "archive").exists())
+
+    def test_uncertain_production_response_stays_pending_across_tests(self):
+        self.config.write_text(json.dumps({"notifications": [dict(id="card", type="feishu", enabled=True,
+            webhook="https://open.feishu.cn/open-apis/bot/v2/hook/mock-id")]}), encoding="utf-8")
+        with patch.object(notify.feishu, "post", side_effect=[ValueError("private"), (0, ""), (19021, "拒绝")]) as post:
+            result = notify.deliver(self.root, self.issue)
+            self.assertEqual(result["status"], "unknown")
+            self.assertNotIn("private", str(result))
+            self.assertEqual(notify.deliver(self.root, self.issue, test_mode=True)["status"], "sent")
+            self.assertEqual(notify.deliver(self.root, self.issue, test_mode=True)["status"], "failed")
+            self.assertEqual(notify.deliver(self.root, self.issue)["status"], "unknown")
+            self.assertEqual(post.call_count, 3)
+        self.assertEqual((self.root / ".notify/card/2026-01-02.state").read_bytes(), b"pending")
 
     def test_dingtalk_signature_and_config_validation(self):
         self.config.write_text(json.dumps({"notifications": [

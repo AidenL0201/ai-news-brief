@@ -139,7 +139,7 @@ def _payload(channel: dict, issue: dict, boards=()) -> tuple[str, dict]:
     return channel["webhook"], {"content": text[:1900]}
 
 
-def _deliver_one(root: Path, issue: dict, channel: dict, boards) -> dict:
+def _deliver_one(root: Path, issue: dict, channel: dict, boards, *, test_mode=False, require_trending=False) -> dict:
     channel_id = channel["id"]
     if not channel.get("enabled", False):
         return {"id": channel_id, "type": channel["type"], "status": "disabled"}
@@ -148,51 +148,74 @@ def _deliver_one(root: Path, issue: dict, channel: dict, boards) -> dict:
     webhook = channel.get("webhook") or channel.get("url")
     if not isinstance(webhook, str) or not webhook.strip():
         return {"id": channel_id, "type": channel["type"], "status": "failed", "message": "未配置 Webhook"}
-    marker, existing = _claim(root, channel_id, issue_key(issue))
-    if existing:
-        return {"id": channel_id, "type": channel["type"], **existing}
+    marker = None
+    if not test_mode:
+        marker, existing = _claim(root, channel_id, issue_key(issue))
+        if existing:
+            return {"id": channel_id, "type": channel["type"], **existing}
+    dispatched = False
     try:
         details = {}
         if channel["type"] == "feishu":
             requested = channel.get("template", "focus")
-            payload, actual = prepare(issue, requested, boards=boards)
+            payload, actual = prepare(issue, requested, boards=boards, require_trending=require_trending)
             body = feishu.request_body(payload, str(channel.get("secret", "")))
+            dispatched = True
             code, hint = feishu.post(webhook, body)
             if code != 0:
-                marker.unlink(missing_ok=True)
+                if marker:
+                    marker.unlink(missing_ok=True)
                 return {"id": channel_id, "type": channel["type"], "status": "failed", "message": hint}
             details = {"template": actual, "fallback": actual != requested, "bytes": len(body)}
         else:
             url, payload = _payload(dict(channel, webhook=webhook), issue, boards)
+            dispatched = True
             status, _ = _post(url, payload)
             if status < 200 or status >= 300:
-                marker.unlink(missing_ok=True)
+                if marker:
+                    marker.unlink(missing_ok=True)
                 return {"id": channel_id, "type": channel["type"], "status": "failed", "message": f"远端返回 HTTP {status}"}
-        marker.write_text("sent", encoding="ascii")
-        return {"id": channel_id, "type": channel["type"], "status": "sent", **details}
-    except Exception as exc:
+        if marker:
+            marker.write_text("sent", encoding="ascii")
+        return {"id": channel_id, "type": channel["type"], "status": "sent", "test_mode": test_mode, **details}
+    except Exception:
         # Do not expose webhook URLs, secrets or raw remote response bodies.
-        if isinstance(exc, ValueError):
-            marker.unlink(missing_ok=True)
-            return {"id": channel_id, "type": channel["type"], "status": "failed", "message": str(exc)}
+        if not dispatched:
+            if marker:
+                marker.unlink(missing_ok=True)
+            return {"id": channel_id, "type": channel["type"], "status": "failed", "message": "通知构建失败，未发送"}
         return {"id": channel_id, "type": channel["type"], "status": "unknown", "message": "未能确认推送结果，请核对目标群后再决定是否补发"}
 
 
-def deliver(root: Path, issue: dict) -> dict:
+def deliver(root: Path, issue: dict, *, test_mode: bool = False, channel_id=None, include_trending=False) -> dict:
+    if not test_mode and (channel_id is not None or include_trending):
+        raise ValueError("指定单个渠道或临时附带热榜仅支持 --test")
     configured = channels(root)
     if configured is None:
-        # Preserve the old Feishu contract and its marker semantics.
-        return feishu.deliver(root, issue)
+        if channel_id not in (None, "feishu"):
+            raise ValueError("找不到指定的测试渠道")
+        return feishu.deliver(root, issue, test_mode=test_mode, include_trending=include_trending)
+    if test_mode:
+        configured = [channel for channel in configured if channel.get("enabled")
+                      and (channel_id is None or channel["id"] == channel_id)]
+        if len(configured) != 1:
+            raise ValueError("测试发送须使用 --channel 指定一个已启用的渠道")
+        if include_trending:
+            configured = [dict(configured[0], include_trending=True)]
+        issue = dict(issue, _test_mode=True)
     boards = notification_trending.load_boards(root) if issue["items"] and any(
         channel.get("enabled") and channel.get("include_trending") for channel in configured) else ()
-    results = [_deliver_one(root, issue, channel, boards if channel.get("include_trending") else ())
+    results = [_deliver_one(root, issue, channel, boards if channel.get("include_trending") else (),
+                            test_mode=test_mode, require_trending=include_trending)
                for channel in configured]
     active = [x for x in results if x["status"] not in ("disabled", "empty")]
     if not active:
         status = "empty" if not issue["items"] else "disabled"
+    elif all(x["status"] == "already_sent" for x in active):
+        status = "already_sent"
     elif all(x["status"] in ("sent", "already_sent") for x in active):
         status = "sent"
-    elif any(x["status"] == "sent" for x in active):
+    elif any(x["status"] in ("sent", "already_sent") for x in active):
         status = "partial"
     else:
         status = active[0]["status"]

@@ -18,7 +18,8 @@ def issue_key(issue):
 
 
 def title(issue):
-    return "AI 前沿" + LABELS[issue.get("edition", "morning")]
+    prefix = "【测试】" if issue.get("_test_mode") else ""
+    return prefix + "AI 前沿" + LABELS[issue.get("edition", "morning")]
 
 
 def parse_time(value):

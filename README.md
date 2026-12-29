@@ -203,7 +203,15 @@ python -X utf8 news.py rebuild
 python -X utf8 news.py sync
 python -X utf8 news.py notify check
 python -X utf8 news.py notify send --date YYYY-MM-DD
+python -X utf8 news.py notify send --date YYYY-MM-DD --test --channel feishu-main
+python -X utf8 news.py notify send --date YYYY-MM-DD --test --channel feishu-main --draft --include-trending
 ```
+
+`notify send --test` **会实际发送一条标有「【测试】」的消息**。每次执行都可发送，不读写正式防重记录，也不发布或覆盖归档。多个渠道启用时必须用 `--channel` 指定其中一个 ID，可先运行 `notify check` 查看。仅预览、不发消息请使用 `feishu preview`。
+
+- 默认测试指定日期的归档；加 `--draft` 则校验并使用同一期的草稿，缺失或不匹配时不会改发归档。晚报加 `--edition evening`。
+- 加 `--include-trending` 可临时附带热榜缓存，不更改渠道设置。飞书测试卡片无法容纳完整榜单或没有可用快照时不发送。
+- 旧版飞书机器人可用 `feishu send --date YYYY-MM-DD --test` 测试归档。正式发布和普通手动发送仍按渠道和期号防重；全部已发时返回 `already_sent`，结果不明时保留待核对状态，不自动重发。
 
 ## API
 

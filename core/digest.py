@@ -272,19 +272,30 @@ def publish(draft: Path, now: datetime) -> dict:
             "feishu": delivery, "notifications": delivery}
 
 
-def notify_command(action: str, day: date | None, edition="morning") -> dict:
+def notify_command(action: str, day: date | None, edition="morning", *, test_mode=False,
+                   draft=False, channel_id=None, include_trending=False) -> dict:
     if action == "check":
         return notify.check(ROOT)
     if day is None:
         raise ValueError("手动发送须指定 --date YYYY-MM-DD")
-    issues = load_issues()
-    issue = next((row for row in issues if (row["date"] == str(day) and row.get("edition", "morning") == edition)), None)
-    if not issue:
-        raise ValueError("找不到对应的已发布简报")
-    return {"date": issue["date"], "notifications": notify.deliver(ROOT, issue)}
+    key = issue_key({"date": str(day), "edition": edition})
+    if draft:
+        if not test_mode:
+            raise ValueError("--draft 仅支持 --test")
+        issue = validate(read_json(ROOT / "drafts" / f"{key}.json"))
+        if issue_key(issue) != key:
+            raise ValueError("草稿与指定期号或版次不符")
+    else:
+        issue = next((row for row in load_issues() if issue_key(row) == key), None)
+        if not issue:
+            raise ValueError("找不到对应的已发布简报")
+    delivery = notify.deliver(ROOT, issue, test_mode=test_mode, channel_id=channel_id,
+                              include_trending=include_trending)
+    return {"date": issue["date"], "test_mode": test_mode, "source": "draft" if draft else "archive",
+            "count": len(issue["items"]), "notifications": delivery}
 
 
-def feishu_command(action: str, day: date | None, edition=None, *, include_trending=False) -> dict:
+def feishu_command(action: str, day: date | None, edition=None, *, include_trending=False, test_mode=False) -> dict:
     if action == "check":
         config = feishu.settings(ROOT)
         return {"enabled": config["enabled"], "signed": bool(config.get("secret")),
@@ -300,7 +311,7 @@ def feishu_command(action: str, day: date | None, edition=None, *, include_trend
     if action == "send":
         if day is None:
             raise ValueError("手动发送须指定 --date YYYY-MM-DD")
-        return {"date": issue["date"], "feishu": feishu.deliver(ROOT, issue)}
+        return {"date": issue["date"], "feishu": feishu.deliver(ROOT, issue, test_mode=test_mode)}
     cards = {}
     boards = notification_trending.load_boards(ROOT) if include_trending else ()
     for template in TEMPLATES:
@@ -333,6 +344,10 @@ def main():
     notice_actions.add_parser("check", help="检查通知渠道配置，不联网")
     notice_send = notice_actions.add_parser("send", help="向已启用的通知渠道发送一份已发布简报")
     notice_send.add_argument("--date", type=date.fromisoformat, required=True)
+    notice_send.add_argument("--test", action="store_true", help="测试发送，不读取或写入生产防重标记")
+    notice_send.add_argument("--draft", action="store_true", help="仅测试：读取指定期号的草稿而非归档")
+    notice_send.add_argument("--channel", help="仅测试：指定一个已启用的渠道 ID")
+    notice_send.add_argument("--include-trending", action="store_true", help="仅测试：本次附带缓存的 GitHub 热榜")
     robot = commands.add_parser("feishu", help="飞书机器人配置、离线预览和手动推送")
     actions = robot.add_subparsers(dest="operation", required=True)
     actions.add_parser("check", help="只检查本地设置，不联网")
@@ -341,6 +356,7 @@ def main():
     preview.add_argument("--include-trending", action="store_true", help="在预览中附上本地热榜快照")
     send = actions.add_parser("send", help="向已启用的机器人实际发送一份已发布简报")
     send.add_argument("--date", type=date.fromisoformat, required=True)
+    send.add_argument("--test", action="store_true", help="测试发送，不读取或写入生产防重标记")
     for command in (info, notice_send, preview, send):
         command.add_argument("--edition", choices=LABELS)
     args = parser.parse_args()
@@ -375,9 +391,13 @@ def main():
         output = publish(args.draft, now)
     elif args.action == "feishu":
         output = feishu_command(args.operation, getattr(args, "date", None), getattr(args, "edition", None),
-                                include_trending=getattr(args, "include_trending", False))
+                                include_trending=getattr(args, "include_trending", False),
+                                test_mode=getattr(args, "test", False))
     elif args.action == "notify":
-        output = notify_command(args.operation, getattr(args, "date", None), getattr(args, "edition", None) or "morning")
+        output = notify_command(args.operation, getattr(args, "date", None), getattr(args, "edition", None) or "morning",
+                                test_mode=getattr(args, "test", False), draft=getattr(args, "draft", False),
+                                channel_id=getattr(args, "channel", None),
+                                include_trending=getattr(args, "include_trending", False))
     elif args.action == "sync":
         db.init()
         output = {"synced": db.sync_issues(load_issues(), limit=2, before=Schedule(config.load_settings()).latest(now).key), "database": str(db.DB_PATH)}

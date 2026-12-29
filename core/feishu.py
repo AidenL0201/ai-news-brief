@@ -93,26 +93,32 @@ def post(webhook: str, body: bytes) -> tuple[int, str]:
         conn.close()
 
 
-def deliver(root: Path, issue: dict) -> dict:
+def deliver(root: Path, issue: dict, *, test_mode: bool = False, include_trending=False) -> dict:
     if not issue["items"]:
         return {"status": "empty"}
     try:
         config = settings(root)
         if not config["enabled"]:
             return {"status": "disabled"}
-        boards = notification_trending.load_boards(root) if config.get("include_trending") else ()
-        payload, template = prepare(issue, config.get("template", "focus"), boards=boards)
+        if test_mode:
+            issue = dict(issue, _test_mode=True)
+        attach = config.get("include_trending") or (test_mode and include_trending)
+        boards = notification_trending.load_boards(root) if attach else ()
+        payload, template = prepare(issue, config.get("template", "focus"), boards=boards,
+                                    require_trending=test_mode and include_trending)
         body = request_body(payload, config.get("secret", ""))
-        marker = root / ".feishu" / f"{issue_key(issue)}.state"
-        marker.parent.mkdir(exist_ok=True)
-        try:
-            # One exclusive claim across processes, retained if the outcome is uncertain.
-            with marker.open("x", encoding="ascii") as handle:
-                handle.write("pending")
-        except FileExistsError:
-            if marker.read_bytes() == b"sent":
-                return {"status": "already_sent"}
-            return {"status": "unknown", "message": "该期正在发送或结果待核对，请先查看群消息"}
+        marker = None
+        if not test_mode:
+            marker = root / ".feishu" / f"{issue_key(issue)}.state"
+            marker.parent.mkdir(exist_ok=True)
+            try:
+                # One exclusive claim across processes, retained if the outcome is uncertain.
+                with marker.open("x", encoding="ascii") as handle:
+                    handle.write("pending")
+            except FileExistsError:
+                if marker.read_bytes() == b"sent":
+                    return {"status": "already_sent"}
+                return {"status": "unknown", "message": "该期正在发送或结果待核对，请先查看群消息"}
     except UnicodeError:
         return {"status": "failed", "message": "请检查配置和稿件的字符编码"}
     except ValueError as exc:
@@ -123,10 +129,12 @@ def deliver(root: Path, issue: dict) -> dict:
     try:
         code, hint = post(config["webhook"], body)
         if code != 0:
-            marker.unlink()
+            if marker:
+                marker.unlink()
             return {"status": "failed", "code": code, "message": hint}
-        marker.write_bytes(b"sent")
+        if marker:
+            marker.write_bytes(b"sent")
     except (OSError, HTTPException, ValueError, RecursionError):
         return {"status": "unknown", "message": "未能确认推送结果，请核对群消息后再决定是否补发"}
-    return {"status": "sent", "template": template, "bytes": len(body),
+    return {"status": "sent", "test_mode": test_mode, "template": template, "bytes": len(body),
             "fallback": template != config.get("template", "focus")}
