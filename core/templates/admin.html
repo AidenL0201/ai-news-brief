@@ -51,6 +51,9 @@ textarea{resize:vertical;min-height:88px}
 #source_pool .options{grid-template-columns:repeat(4,minmax(0,1fr))}
 #source_pool .options .wide{grid-column:span 2}
 #source_pool .options .address{grid-column:1/-1}
+#builtin-sources{margin:12px 0}
+#builtin-sources select{max-width:100%;width:auto}
+#preview-result .review{color:#08765e;font-size:13px;font-weight:600}
 #preview-controls{align-items:flex-end}
 #preview-start{background:#08765e;color:white;border-color:#08765e}
 #preview-result h3,#preview-result p{margin:0 0 6px;overflow-wrap:anywhere}
@@ -80,17 +83,24 @@ textarea{resize:vertical;min-height:88px}
 <label>每批候选上限<input type="number" min="1" max="500" name="max_candidates" required></label>
 <label>单个渠道默认上限<input type="number" min="1" max="50" name="default_max_items" required></label>
 </div>
-<p>按优先级轮流从启用的渠道取稿。数字越大越先入池，单源上限留空时使用默认值。变更渠道后请重新采集，历史批次保留原内容。</p>
+<p>按优先级轮流从启用的渠道取稿。单源上限留空时使用默认值。“仅线索”只占剩余名额，可在任务面板查看，不会单独入稿。变更渠道后请重新采集。</p>
 <div class="line"><h2 id="sources-count">采集渠道</h2><a class="trend-link" href="/reader#trending">查看热榜 ↗</a><button type="button" class="add-board add">＋ GitHub 热榜</button><button class="add add-source" type="button">＋ 添加渠道</button></div>
+<div id="builtin-sources" class="line" hidden>
+<select id="builtin-choice" aria-label="未添加的内置来源"></select>
+<button type="button" class="add" id="add-builtin">添加所选内置源</button>
+<small>已配置或停用的来源会保留原设置。</small>
+</div>
 <div class="rows"></div>
 </section>
 <section id="selection" hidden>
 <h2>AI 选题</h2>
 <p>调整偏好后，可在<a href="/dashboard" style="color:#08765e">任务面板</a>用同一批候选重新生成草稿。AI 会合并同一事件，排除重复、无依据的消息，按实际影响排序。</p>
 <div class="grid">
-<label>最低条数（硬下限）<input type="number" min="1" max="15" name="min_items" required></label>
+<label>期望最低条数<input type="number" min="1" max="15" name="min_items" required></label>
 <label>目标条数（优先达到）<input type="number" min="1" max="15" name="target_items" required></label>
 <label>日报条数上限<input type="number" min="1" max="15" name="max_items" required></label>
+<label>初审最低分（默认 7，填 0 关闭）<input type="number" min="0" max="10" name="min_score" required></label>
+<small class="wide">开启后，每 40 条候选最多增加一次初审调用。实际影响 4 分、新增事实 3 分、证据 3 分。同一事件只保留一条。证据不足或低于门槛的内容不会用于补足条数。可在“测试生成”查看明细。</small>
 <label class="wide">重点关注（每行一项）<textarea rows="4" name="interests"></textarea></label>
 <label class="wide">尽量避开（每行一项）<textarea rows="3" name="avoid"></textarea></label>
 <label class="wide">同等证据下的来源优先顺序（逗号分隔）<input name="prefer_tiers"></label>
@@ -152,7 +162,7 @@ textarea{resize:vertical;min-height:88px}
 <label class="wide">来源名称<input name="name" required></label>
 <label class="address">订阅地址<input name="url" type="url" placeholder="RSS/Atom 地址或 https://x.com/账号" required></label>
 <label>渠道类型<select name="kind"><option value="">自动识别</option><option value="rss">RSS / Atom</option><option value="release">Atom 版本发布</option><option value="github">GitHub Releases API</option><option value="github_trending">GitHub 热榜</option><option value="x">公开 X 账号</option><option value="json">JSON 研究源</option><option value="json_x">Follow Builders</option></select></label>
-<label>来源分层<select name="tier"><option value="custom">自定义</option><option value="official">官方</option><option value="release">版本发布</option><option value="analysis">媒体</option><option value="priority_x">关注账号</option><option value="curated_x">X 精选</option></select></label>
+<label>来源分层<select name="tier"><option value="custom">自定义</option><option value="official">官方</option><option value="release">版本发布</option><option value="analysis">研究与分析</option><option value="priority_x">关注账号</option><option value="curated_x">X 精选</option><option value="discovery">仅线索</option></select></label>
 <label>优先级（0–100）<input type="number" name="priority" min="0" max="100" placeholder="50"></label>
 <label><span class="limit">单源上限</span><input type="number" name="max_items" min="1" max="50" placeholder="使用默认值"></label>
 <label data-board class="wide" hidden>榜单周期<select name="since"><option value="daily">日榜</option><option value="weekly">周榜</option><option value="monthly">月榜</option></select></label>
@@ -208,6 +218,18 @@ function read(node){
 function countSources(){
   const fields=[...document.querySelectorAll('#source_pool article [name=enabled]')]
   $('#sources-count').textContent='采集渠道 · '+fields.filter(f=>f.checked).length+' / '+fields.length+' 已启用'
+  const rows=[...document.querySelectorAll('#source_pool article')]
+  const ids=new Set(rows.map(r=>r.querySelector('[name=id]').value.trim().toLowerCase()))
+  const urls=new Set(rows.map(r=>r.querySelector('[name=url]').value.trim()))
+  const choice=$('#builtin-choice'), current=choice.value
+  const missing=state.builtin_sources.filter(s=>!ids.has(s.id.toLowerCase())&&!urls.has(s.url))
+  choice.replaceChildren(...missing.map(s=>new Option(s.name+(s.tier==='discovery'?' · 仅线索':''),s.id)))
+  if(missing.some(s=>s.id===current))choice.value=current
+  $('#builtin-sources').hidden=!missing.length
+}
+$('#add-builtin').onclick=()=>{
+  const source=state.builtin_sources.find(s=>s.id===$('#builtin-choice').value)
+  if(source)addRow(source,false)
 }
 function changed(){if(key==='source_pool')countSources();dirty=true;message('有未保存的更改')}
 function previewElement(parent,tag,text){
@@ -237,6 +259,20 @@ function renderPreview(data){
     previewElement(list,'li',parts.join(' · '))
   }
   result.append(details)
+  const screening=data.screening
+  if(screening?.discovery)previewElement(result,'p','仅供查阅的线索 '+screening.discovery+' 条，未提交模型。')
+  if(screening?.reviews){
+    const audit=document.createElement('details')
+    const sent=screening.reviews.filter(r=>r.decision==='送审').length
+    previewElement(audit,'summary',`初审 ${screening.eligible} 条 · 门槛 ${screening.min_score} 分 · 送审 ${sent} 条`)
+    for(const r of screening.reviews){
+      const row=previewElement(audit,'article','')
+      previewElement(row,'strong',`#${r.candidate_id} · ${r.source} · ${r.title}`)
+      previewElement(row,'p',`${r.decision} · ${r.score}/10 · 影响 ${r.impact} · 新增 ${r.novelty} · 证据 ${r.evidence}`).className='review'
+      previewElement(row,'p',r.reason)
+    }
+    result.append(audit)
+  }
   if(!data.issue)return
   if(data.issue.note)previewElement(result,'p',data.issue.note)
   for(const item of data.issue.items){
@@ -369,7 +405,7 @@ function render(){
     for(const item of (key==='source_pool'?state.news_sources:state[key])) addRow(item,true)
     if(key==='source_pool')countSources()
     if(key==='source_pool')section.querySelector('.add-board').onclick=newBoard
-    section.querySelector('.add:not(.add-board)').onclick=()=>addRow({enabled:key==='source_pool'},false)
+    section.querySelector(key==='source_pool'?'.add-source':'.add').onclick=()=>addRow({enabled:key==='source_pool'},false)
     $('#legacy').hidden=!state.legacy
   }else{
     fill(section,state[key])

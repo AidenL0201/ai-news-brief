@@ -10,6 +10,16 @@ from core import config, db
 
 
 class ConfigAndSyncTests(unittest.TestCase):
+    def test_example_and_builtin_sources_are_identical_and_unique(self):
+        example = json.loads((config.ROOT / "config.example.json").read_text(encoding="utf-8"))
+        defaults = list(config.DEFAULT_NEWS_SOURCES)
+        self.assertEqual(defaults, example["source_pool"]["sources"])
+        self.assertEqual(len(defaults), len({row["id"].lower() for row in defaults}))
+        self.assertEqual(len(defaults), len({row["url"] for row in defaults}))
+        for row in defaults:
+            config.source_options({}, row)
+        self.assertEqual(config.parse_settings(example).selection_min_score, 7)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)

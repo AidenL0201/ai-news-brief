@@ -39,7 +39,7 @@ python -X utf8 app.py
 
 ### 新闻源
 
-新闻采集分为新闻池和 AI 筛选两层。`source_pool` 只负责维护候选来源和采集上限，日报模型收到池子里的候选后再完成去重、合并、排序和选题。可以在 `config.json` 中配置：
+新闻池按来源采集、合并同链接内容并区分可送审的原文和仅供查阅的线索。`selection` 控制编辑偏好、可选的初审评分和成稿数量。以下是 `config.json` 的相关片段。
 
 ```json
 "source_pool": {
@@ -66,13 +66,20 @@ python -X utf8 app.py
   ]
 },
 "selection": {
+  "min_score": 7,
   "min_items": 1,
+  "target_items": 8,
   "max_items": 15,
   "prefer_tiers": ["official", "release", "analysis", "priority_x", "curated_x"]
 }
 ```
 
-`tier` 可用 `official`、`release`、`analysis`、`curated_x` 或 `priority_x`。`max_items` 用来限制单个源占用的候选数量。`max_candidates` 限制整个新闻池进入 AI 筛选前的候选总量。`selection.min_items` 是硬下限，`selection.target_items` 是证据充足时优先达到的目标，`selection.max_items` 控制日报最多保留多少条；目标不是硬凑数。
+`tier` 可用 `official`、`release`、`analysis`、`curated_x`、`priority_x`、`custom` 或 `discovery`。`max_items` 限制单个源的入池数量，`max_candidates` 限制整批总量。日报的 `min_items` 是期望最低条数，`target_items` 是证据充足时优先达到的目标，`max_items` 是上限，三者须依次递增或相等，最多 15 条。
+
+内置来源新增 SGLang、Triton、Qwen Code、PaddleOCR 和 LeRobot 的 GitHub Releases，以及 Simon Willison 原创文章、vLLM Blog 和量子位。未指定来源列表时自动使用内置池。已有自定义来源的用户可在“后台配置 → 新闻池”选择未添加的内置源，点击“添加所选内置源”，核对并保存。已有同 ID 或同地址的配置会保留，包括已停用的来源。
+
+- 同一链接来自多个渠道时，先选有正文的可用来源，再优先官方与版本发布，之后比较优先级和摘要长度。原文、时间和署名始终取自同一条记录，任务面板列出同链接来源。
+- `discovery` 表示“仅线索”。Hacker News 的投稿时间不能确定原文首发时间，vLLM 博客 RSS 的时间精度存疑，量子位可能转述更早的消息，默认均只供查阅。来自 hnrss.org 的订阅、缺少正文的条目、只重复版本号的构建和标题含 nightly 的版本也按线索处理。线索只使用剩余容量，不参与自动评分、选稿和补选，人工采用前须另核对一手原文。Hugging Face Daily Papers 使用论文自身的发布时间。
 
 X 账号使用 `https://x.com/<账号>` 格式。服务通过公开时间线接口读取，不需要登录、Cookie 或密码。公开时间线可能触发限流，因此默认层使用 GitHub Actions 生成的 Follow Builders X精选 JSON 作为聚合补充，并保留 `@thsottiaux` 的单账号兜底。直连返回 `429` 时，服务会按账号从 Follow Builders 快照自动回退，同时在渠道状态中标记 `upstream_error=rate_limited` 和 `fallback=follow-builders-x`。Tibo 的帖子只作为一手线索：编辑必须区分新模型、版本/权重变化和 reset，不得把 reset 推断成新模型。默认来源按 `official`、`release`、`analysis` 和 `curated_x` 分层，每个源有独立条数上限，避免高频 X 帖子挤掉官方更新。已有自定义来源列表或旧版 RSS 列表时，沿用原有配置。
 
@@ -91,9 +98,27 @@ curl.exe -X POST http://127.0.0.1:8080/api/sources `
 
 接口会校验 `id`、名称、URL 和重复项，并以原子方式更新 `config.json`。配置了 `source_pool.sources` 后只使用已启用的条目。清空或全部停用会阻止生成。旧版 `news_sources` 仍兼容，未设置时使用默认新闻池。
 
+### 初审评分与事件合并
+
+初审默认开启，最低 **7 分**。旧配置未填写 `selection.min_score` 时也使用 7 分，已明确设置的值保持不变。在“后台配置 → AI 选题”可将门槛设为 1–10 的整数，填 0 可关闭初审。“测试生成”会展示初审明细。每批最多 40 条，额外调用模型一次，重选时重新评分。
+
+| 维度 | 分值 | 判断依据 |
+| --- | --- | --- |
+| 实际影响 | 0–4 | 哪些人的能力、成本、使用方式或约束发生变化 |
+| 新增事实 | 0–3 | 与近 14 天标题、摘要相比有什么进展，时间是否在本期窗口内 |
+| 证据 | 0–3 | 现有材料能否直接支持事实，是否仅有转述或推测 |
+
+程序校验候选编号和各分项，再求和。证据不足 2 分、实际影响或新增事实为 0 分、总分低于门槛的条目都排除。同一事件保留证据最强的一条，证据相同时比较总分，再按来源偏好决定。仅将通过的原始候选交给编辑模型复审。复审可以少选或不选，补选沿用同一批通过的候选，成稿按得分排序，不设分类配额。评分遗漏、编号越界或分项错误时停止生成。
+
+测试预览、生成和批次重选的响应中包含 `screening`。开启初审后，`reviews` 记录每条候选的分项、理由和处理结果。“送审”表示进入复审，最终结果见 `issue.items`。评分信息不写进公开日报或通知。模型只能评估已采集的材料，无法独立核实网页全文。
+
+本功能参考了 [Horizon 的筛选流程](https://github.com/Thysrael/Horizon/blob/746636a825e737408178eb0a34d0ce55a13e160c/src/processing/selection.py) 和 [来源配置](https://github.com/Thysrael/Horizon/blob/746636a825e737408178eb0a34d0ce55a13e160c/data/config.github.json)，沿用本项目的标准库、模型接口和归档格式。
+
 ### 仓库更新与补选
 
 采集仍保留同一项目的多个版本，供编辑比较。自动选稿按原始链接中的 GitHub 仓库归组，每期每个仓库最多 1 条，优先实际影响最大的变化，不按最新版本号截取。首轮不足目标时保留已选条目，排除已选仓库后从剩余候选中补选一次，证据不足可少发。旧批次重选也会排除来自热榜的候选。此限制不影响单独展示的完整热榜。
+
+关闭初审时，若两轮编辑都未选稿，兼容模式仅可保留一条附带说明的非预发布版本更新。开启初审后关闭该兜底。部分渠道异常且最终无可用稿件时停止生成。
 
 ### GitHub 热榜
 
@@ -160,6 +185,7 @@ curl.exe -X POST http://127.0.0.1:8080/api/sources `
 │  ├─ config.py           配置读取和新闻源管理
 │  ├─ digest.py           日报领域规则、校验、归档、CLI
 │  ├─ service.py          新闻池采集 → AI 选题 → 校验 → 发布 → 调度
+│  ├─ screening.py        批量初审、评分校验和事件合并
 │  ├─ web.py              HTTP API 和管理页面
 │  ├─ feeds.py            RSS/Atom/GitHub/X 采集与渠道状态
 │  ├─ trending.py         GitHub 热榜解析、筛选和公开展示字段

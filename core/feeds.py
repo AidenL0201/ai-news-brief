@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
+from html.parser import HTMLParser
 from http.client import HTTPException
 import gzip
 import json
@@ -19,7 +20,7 @@ import xml.etree.ElementTree as ET
 from . import trending
 from .editions import CN
 from .config import DEFAULT_NEWS_SOURCES
-from .digest import url_key
+from .digest import title_key, url_key
 
 FOLLOW_BUILDERS_X_FEED = next(s["url"] for s in DEFAULT_NEWS_SOURCES if s["id"] == "follow-builders-x")
 DEFAULT_RSS_URLS = tuple(source["url"] for source in DEFAULT_NEWS_SOURCES)
@@ -49,6 +50,57 @@ def _text(node: ET.Element | None) -> str:
     return re.sub(r"\s+", " ", unescape("".join(node.itertext()))).strip()
 
 
+class _VisibleText(HTMLParser):
+    """Keep the text budget for the article, not image URLs and markup."""
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.hidden = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style"):
+            self.hidden = True
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style"):
+            self.hidden = False
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.parts.append(data)
+
+
+def _summary(text):
+    if "<" not in text:
+        return text[:800]
+    parser = _VisibleText()
+    try:
+        parser.feed(text)
+        parser.close()
+    except AssertionError:
+        # HTMLParser rejects some malformed declarations in otherwise valid XML.
+        return ""
+    return " ".join(" ".join(parser.parts).split())[:800]
+
+
+def discovery_only(row):
+    # Older saved HN entries used the submission time with the linked article URL.
+    if (row.get("discovery_only") is True or row.get("source_tier") == "discovery"
+            or row.get("source_id") == "hacker-news-ai"):
+        return True
+    body = row.get("summary")
+    if not isinstance(body, str) or not body.strip():
+        return "source_kind" in row or "summary" in row
+    kind = row.get("source_kind")
+    if kind not in {"github", "release"}:
+        # A short X post uses its first line as the synthetic title.
+        return kind in {"rss", "json"} and title_key(body) == title_key(row["title"])
+    if re.search(r"\bnightly\b", row["title"], re.IGNORECASE):
+        return True
+    title = title_key(row["title"])
+    return title_key(body) in {"", title, "release" + title}
+
+
 def _source_spec(source) -> dict:
     if isinstance(source, dict):
         spec = dict(source)
@@ -59,6 +111,8 @@ def _source_spec(source) -> dict:
     spec["name"] = str(spec.get("name") or spec["id"])
     spec["kind"] = str(spec.get("kind") or "").strip().lower()
     spec["tier"] = str(spec.get("tier") or "custom").strip()
+    if urlsplit(spec["url"]).hostname in {"hnrss.org", "www.hnrss.org"}:
+        spec["tier"] = "discovery"
     try:
         spec["priority"] = int(spec.get("priority", 50))
     except (TypeError, ValueError):
@@ -139,7 +193,6 @@ def _fetch_xml_entries(url: str, since: datetime, until: datetime, *, use_update
         link = (link_node.attrib.get("href") if link_node is not None else None) or _text(link_node)
         fields = {n.tag.rsplit("}", 1)[-1]: _text(n) for n in item}
         stamp = _date(fields.get("published") or fields.get("pubDate") or fields.get("date"))
-        summary = _text(next((n for n in item if n.tag.rsplit("}", 1)[-1] in ("description", "summary", "content")), None))
         if not stamp and use_updated:
             # GitHub's release Atom feed exposes the release timestamp as updated.
             stamp = _date(fields.get("updated"))
@@ -149,9 +202,11 @@ def _fetch_xml_entries(url: str, since: datetime, until: datetime, *, use_update
             continue
         latest = max(latest, stamp) if latest else stamp
         if title and link and stamp and since < stamp <= until:
+            summary = max((_summary(fields.get(key, "")) for key in ("description", "summary", "content", "encoded")),
+                          key=len)
             rows.append({"title": title, "url": link,
                          "published_at": stamp.astimezone(CN).isoformat(timespec="seconds"),
-                         "summary": summary[:800], "feed": url})
+                         "summary": summary, "feed": url})
     meta = {"matched": len(rows)}
     if latest and latest < until.astimezone(timezone.utc) and not rows:
         meta["warning"] = "feed_older_than_window_end"
@@ -257,7 +312,7 @@ def _fetch_json_entries(url: str, since: datetime, until: datetime) -> tuple[lis
         if not isinstance(entry, dict):
             continue
         paper = entry.get("paper") if isinstance(entry.get("paper"), dict) else entry
-        stamp = _date(entry.get("publishedAt") or paper.get("publishedAt"))
+        stamp = _date(paper.get("publishedAt"))
         if stamp and (latest is None or stamp > latest):
             latest = stamp
         paper_id = str(paper.get("id") or "").strip()
@@ -458,37 +513,64 @@ def fetch_entries(sources, since: datetime, until: datetime, limit: int = 80, *,
                 found, meta = future.result()
                 report.update(meta)
                 report.setdefault("ok", True)
-                groups.append((spec, report, iter(found)))
+                groups.append((spec, report, found))
             except _FETCH_ERRORS as exc:
                 report.update(ok=False, error=_safe_error(exc))
             reports.append(report)
 
-    # Round-robin by source, with priority deciding the order within each pass.
-    entries = []
-    seen = set()
-    while len(entries) < limit:
-        before = len(entries)
-        for spec, report, rows in groups:
-            if report["count"] >= spec["max_items"]:
-                continue
-            for row in rows:
-                key = url_key(row["url"])
-                if key in seen:
-                    continue
-                seen.add(key)
-                account = watched.get(row.get("handle", "").lower())
-                if account:
-                    row["source_tier"] = account["tier"]
-                    row["source_priority"] = account["priority"]
-                entries.append(row)
-                report["count"] += 1
-                break
-            if len(entries) == limit:
-                break
-        if before == len(entries):
-            break
+    entries = _allocate(groups, watched, limit)
     if statuses is not None:
         statuses.extend(reports)
+    return entries
+
+
+def _allocate(groups, watched, limit):
+    """Resolve duplicate URLs before allocating slots. Never inherit a repost's timestamp."""
+    primary, mentions = {}, {}
+
+    def quality(row):
+        return (not row["discovery_only"], row["source_tier"] in {"official", "release"},
+                row["source_priority"], len(row.get("summary", "")))
+
+    for _, _, rows in groups:
+        for row in rows:
+            row["discovery_only"] = discovery_only(row)
+            account = watched.get(row.get("handle", "").lower())
+            if account and not row["discovery_only"] and account["tier"] != "discovery":
+                row["source_tier"] = account["tier"]
+                row["source_priority"] = account["priority"]
+            key = url_key(row["url"])
+            mentions.setdefault(key, []).append(row["source_name"])
+            if key not in primary or quality(row) > quality(primary[key]):
+                primary[key] = row
+
+    # Exhaust eligible news before using any spare capacity for discovery links.
+    news, leads = [], []
+    for spec, report, rows in groups:
+        selected = [r for r in rows if primary[url_key(r["url"])] is r]
+        for lead, queue in ((False, news), (True, leads)):
+            eligible = [r for r in selected if r["discovery_only"] == lead]
+            if eligible:
+                queue.append((spec, report, iter(eligible)))
+    entries = []
+    for queue in (news, leads):
+        while len(entries) < limit:
+            before = len(entries)
+            for spec, report, rows in queue:
+                if report["count"] >= spec["max_items"]:
+                    continue
+                row = next(rows, None)
+                if row is None:
+                    continue
+                others = [name for name in dict.fromkeys(mentions[url_key(row["url"])]) if name != row["source_name"]]
+                if others:
+                    row["also_seen_in"] = others
+                entries.append(row)
+                report["count"] += 1
+                if len(entries) == limit:
+                    break
+            if before == len(entries):
+                break
     return entries
 
 

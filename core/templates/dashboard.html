@@ -63,14 +63,16 @@ async function loadPool(){
   head.textContent='批次 #'+batch.id+' · '+batch.status+' · '+batch.entry_count+' 条候选 · '+batch.collected_at+
     (bad.length?' · '+bad.length+' 个渠道异常':'')
   box.append(head)
-  for(const item of batch.entries.slice(0,80)){
+  for(const item of batch.entries){
     const row=document.createElement('div')
     row.className='pool-item'
     const a=document.createElement('a')
     a.href=item.url;a.target='_blank';a.rel='noreferrer';a.textContent=item.title
     const meta=document.createElement('div')
     meta.className='muted'
-    meta.textContent=(item.source_name||item.feed||'来源')+' · '+item.published_at
+    const lead=item.discovery_only||item.source_tier==='discovery'||item.source_id==='hacker-news-ai'
+    meta.textContent=(lead?'仅线索 · ':'')+(item.source_name||item.feed||'来源')+' · '+item.published_at+
+      (item.also_seen_in?.length?' · 同链接来源 '+item.also_seen_in.join('、'):'')
     row.append(a,meta)
     box.append(row)
   }

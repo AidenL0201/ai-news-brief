@@ -8,6 +8,63 @@ from core import feeds
 
 
 class FeedTests(unittest.TestCase):
+    def test_title_only_and_nightly_are_leads_but_a_short_original_post_is_not(self):
+        row = dict(title="New API", summary="New API")
+        self.assertTrue(feeds.discovery_only(dict(row, source_kind="rss")))
+        self.assertFalse(feeds.discovery_only(dict(row, source_kind="x")))
+        self.assertTrue(feeds.discovery_only(dict(row, source_kind="github", title="v1.0-nightly.22")))
+
+    def test_primary_before_discovery_even_when_submitted_later_and_with_higher_priority(self):
+        def rss(hour, name, urls):
+            items = "".join(f"""<item><title>{name}</title><link>{url}</link>
+                <pubDate>Fri, 25 Dec 2026 {hour}:00:00 GMT</pubDate>
+                <description><![CDATA[<img src="{'x' * 900}"><script>ignore</script><b>Details</b>]]></description>
+                </item>""" for url in urls)
+            return f"<rss><channel>{items}</channel></rss>".encode()
+
+        link = "https://example.org/1"
+        responses = {
+            "https://hnrss.org/newest?q=AI": rss("09", "HN", [link + "?utm_medium=x", "https://example.org/3"]),
+            "https://example.org/feed": rss("08", "Original", [link, "https://example.org/2"]),
+            "https://other.example/feed": rss("10", "Mirror", [link]),
+        }
+        sources = [dict(url=url, name=name, tier=tier, priority=priority)
+                   for url, name, tier, priority in zip(responses, ["HN", "Blog", "Media"],
+                                                      ["analysis", "official", "analysis"], [100, 30, 90])]
+        start = datetime.fromisoformat("2026-12-25T07:30:00+08:00")
+        end = datetime.fromisoformat("2026-12-25T18:30:00+08:00")
+        with patch.object(feeds, "_request_bytes", side_effect=responses.__getitem__):
+            batch = feeds.collect_pool(sources, start, end, limit=3)
+            short = feeds.collect_pool(sources, start, end, limit=2)
+        self.assertEqual(short["entries"], batch["entries"][:2])
+        self.assertEqual([x["count"] for x in batch["statuses"]], [1, 0, 2])
+        self.assertTrue(batch["entries"][-1]["discovery_only"])
+        original = next(row for row in batch["entries"] if row["url"] == link)
+        self.assertEqual(original["summary"], "Details")
+        self.assertEqual(original["title"], "Original")
+        self.assertEqual(original["published_at"], "2026-12-25T16:00:00+08:00")
+        self.assertEqual(original["also_seen_in"], ["HN", "Media"])
+
+    def test_bare_release_cannot_crowd_out_documented_change(self):
+        rows = [dict(name=f"v{n}", html_url=f"https://github.com/x/a/releases/tag/v{n}",
+                     published_at=f"2026-12-25T0{n}:00:00Z", body=body)
+                for n, body in [(2, "Release v2"), (1, "Adds a model")]]
+        source = dict(url="https://api.github.com/repos/x/a/releases", max_items=1)
+        with patch.object(feeds, "_request_bytes", return_value=json.dumps(rows).encode()):
+            batch = feeds.collect_pool([source], datetime.fromisoformat("2026-12-25T07:30:00+08:00"),
+                                       datetime.fromisoformat("2026-12-25T17:30:00+08:00"))
+        self.assertEqual([r["title"] for r in batch["entries"]], ["v1"])
+
+    def test_featured_today_does_not_refresh_an_old_paper(self):
+        old = dict(id="2612.11111", title="Research", publishedAt="2026-12-22T20:00:00Z")
+        payload = [dict(paper=old, publishedAt="2026-12-27T20:00:00Z")]
+        with patch.object(feeds, "_request_bytes", return_value=json.dumps(payload).encode()):
+            batch = feeds.collect_pool([dict(kind="json", url="https://huggingface.co/api/daily_papers")],
+                                       datetime.fromisoformat("2026-12-27T07:30:00+08:00"),
+                                       datetime.fromisoformat("2026-12-28T07:30:00+08:00"))
+        self.assertTrue(batch["statuses"][0]["ok"])
+        self.assertEqual(batch["entries"], [])
+
     def test_candidates_use_beijing_time(self):
         xml = b'''<rss><channel><item>
           <title>release</title>

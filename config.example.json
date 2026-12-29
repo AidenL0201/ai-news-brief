@@ -244,6 +244,86 @@
         "enabled": true
       },
       {
+        "id": "github-sglang",
+        "name": "SGLang Releases",
+        "url": "https://api.github.com/repos/sgl-project/sglang/releases",
+        "kind": "github",
+        "tier": "release",
+        "priority": 85,
+        "max_items": 3,
+        "enabled": true
+      },
+      {
+        "id": "github-triton",
+        "name": "Triton Releases",
+        "url": "https://api.github.com/repos/triton-lang/triton/releases",
+        "kind": "github",
+        "tier": "release",
+        "priority": 80,
+        "max_items": 3,
+        "enabled": true
+      },
+      {
+        "id": "github-qwen-code",
+        "name": "Qwen Code Releases",
+        "url": "https://api.github.com/repos/QwenLM/qwen-code/releases",
+        "kind": "github",
+        "tier": "release",
+        "priority": 90,
+        "max_items": 3,
+        "enabled": true
+      },
+      {
+        "id": "github-paddleocr",
+        "name": "PaddleOCR Releases",
+        "url": "https://api.github.com/repos/PaddlePaddle/PaddleOCR/releases",
+        "kind": "github",
+        "tier": "release",
+        "priority": 80,
+        "max_items": 3,
+        "enabled": true
+      },
+      {
+        "id": "github-lerobot",
+        "name": "LeRobot Releases",
+        "url": "https://api.github.com/repos/huggingface/lerobot/releases",
+        "kind": "github",
+        "tier": "release",
+        "priority": 80,
+        "max_items": 3,
+        "enabled": true
+      },
+      {
+        "id": "simon-willison",
+        "name": "Simon Willison · 原创文章",
+        "url": "https://simonwillison.net/atom/entries/",
+        "kind": "rss",
+        "tier": "analysis",
+        "priority": 60,
+        "max_items": 3,
+        "enabled": true
+      },
+      {
+        "id": "vllm-blog",
+        "name": "vLLM Blog",
+        "url": "https://vllm.ai/blog/rss.xml",
+        "kind": "rss",
+        "tier": "discovery",
+        "priority": 60,
+        "max_items": 3,
+        "enabled": true
+      },
+      {
+        "id": "qbitai",
+        "name": "量子位",
+        "url": "https://www.qbitai.com/feed",
+        "kind": "rss",
+        "tier": "discovery",
+        "priority": 50,
+        "max_items": 3,
+        "enabled": true
+      },
+      {
         "id": "the-decoder",
         "name": "The Decoder",
         "url": "https://the-decoder.com/feed/",
@@ -268,7 +348,7 @@
         "name": "Hacker News AI",
         "url": "https://hnrss.org/newest?q=AI",
         "kind": "rss",
-        "tier": "analysis",
+        "tier": "discovery",
         "priority": 45,
         "max_items": 5,
         "enabled": true
@@ -296,6 +376,7 @@
     ]
   },
   "selection": {
+    "min_score": 7,
     "min_items": 1,
     "target_items": 8,
     "max_items": 15,

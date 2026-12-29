@@ -47,10 +47,11 @@ class Settings:
     selection_prefer_tiers: tuple[str, ...] = TIERS
     selection_interests: tuple[str, ...] = INTERESTS
     selection_avoid: tuple[str, ...] = AVOID
+    selection_min_score: int = 7
 
     def selection(self):
         return dict(min_items=self.selection_min_items, target_items=self.selection_target_items,
-                    max_items=self.selection_max_items,
+                    max_items=self.selection_max_items, min_score=self.selection_min_score,
                     prefer_tiers=list(self.selection_prefer_tiers), interests=list(self.selection_interests),
                     avoid=list(self.selection_avoid))
 
@@ -134,6 +135,12 @@ def selection_list(values, key):
     return cleaned
 
 
+def minimum_score(value):
+    if type(value) is not int or not 0 <= value <= 10:
+        raise ValueError("最低评分须为 0–10 的整数")
+    return value
+
+
 def parse_settings(cfg: dict) -> Settings:
     api_key = str(cfg.get("api_key") or os.getenv("AI_NEWS_API_KEY") or "").strip()
     base_url = str(cfg.get("base_url") or os.getenv("AI_NEWS_BASE_URL") or Settings.base_url).rstrip("/")
@@ -177,6 +184,7 @@ def parse_settings(cfg: dict) -> Settings:
         selection_min_items=selection_min_items,
         selection_target_items=selection_target_items,
         selection_max_items=selection_max_items,
+        selection_min_score=minimum_score(selection.get("min_score", Settings.selection_min_score)),
         selection_prefer_tiers=selection_list(selection.get("prefer_tiers", TIERS), "prefer_tiers"),
         selection_interests=selection_list(selection.get("interests", INTERESTS), "interests"),
         selection_avoid=selection_list(selection.get("avoid", AVOID), "avoid"),
@@ -209,7 +217,7 @@ def source_configs(root: Path | None = None) -> list[dict]:
 
 
 def source_options(item: dict, source: dict):
-    for key, choices in (("kind", SOURCE_KINDS), ("tier", TIERS)):
+    for key, choices in (("kind", SOURCE_KINDS), ("tier", (*TIERS, "discovery"))):
         if key in source:
             value = source[key]
             if value in ("", None):

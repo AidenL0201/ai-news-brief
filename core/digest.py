@@ -132,12 +132,15 @@ def load_issues() -> list[dict]:
     return sorted(issues, key=issue_key, reverse=True)
 
 
-def recent(day: date, issues: list[dict], edition="morning"):
+def recent(day: date, issues: list[dict], edition="morning", *, include_summary=False):
     key = issue_key({"date": str(day), "edition": edition})
     for old in issues:
         if issue_key(old) != key and abs((day - date.fromisoformat(old["date"])).days) <= LOOKBACK:
             for item in old["items"]:
-                yield {"date": issue_key(old), "title": item["title"], "url": item["url"]}
+                entry = {"date": issue_key(old), "title": item["title"], "url": item["url"]}
+                if include_summary:
+                    entry["summary"] = item["summary"][:160]
+                yield entry
 
 
 def brief(day: date, issues: list[dict], slot=None) -> dict:

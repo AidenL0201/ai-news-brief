@@ -11,6 +11,11 @@ from core.editions import Schedule, CN, DAY
 from test_news import article
 
 
+def approved():
+    return {"reviews": [dict(candidate_id=1, event_id=1, impact=3, novelty=2,
+                             evidence=2, reason="原文明确说明接口变化")]}
+
+
 class ServiceTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -99,7 +104,8 @@ class ServiceTests(unittest.TestCase):
         same_title = dict(fresh, title="测试稿件 Ａ！", url="https://example.org/c")
         rows = [same_link, same_title, fresh]
         fetch = self.enterContext(patch.object(service.feeds, "fetch_entries", side_effect=[[first], rows]))
-        self.enterContext(patch.object(service.llm, "chat_json", side_effect=[{"items": [first]}, {"items": rows}]))
+        self.enterContext(patch.object(service.llm, "chat_json",
+                                       side_effect=[approved(), {"items": [first]}, approved(), {"items": rows}]))
         self.enterContext(patch.object(notify, "channels", return_value=[
             {"id": "test", "type": "webhook", "enabled": True, "webhook": "https://example.org"}]))
         post = self.enterContext(patch.object(notify, "_post", return_value=(200, "")))
@@ -154,10 +160,12 @@ class ServiceTests(unittest.TestCase):
         answer = {"items": [{"candidate_id": 1, "title": "池内原文标题",
                               "category": digest.TOPICS[0], "summary": "事实",
                               "impact": "开发者会受到影响"}]}
-        with patch.object(service.llm, "chat_json", return_value=answer) as chat:
+        with patch.object(service.llm, "chat_json", side_effect=[approved(), answer]) as chat:
             result = service.select_batch(batch["id"], settings=settings, now=slot.end)
         collect.assert_called_once()
-        chat.assert_called_once()
+        self.assertEqual(chat.call_count, 2)
+        self.assertEqual(result["screening"]["reviews"][0]["score"], 7)
+        self.assertNotIn("screening", result["issue"])
         self.assertEqual(result["batch_id"], batch["id"])
         self.assertEqual(result["issue"]["items"][0]["url"], candidate["url"])
 
@@ -189,7 +197,7 @@ class ServiceTests(unittest.TestCase):
 
     def test_supplement_keeps_first_picks_and_excludes_selected_repositories(self):
         self.enterContext(patch.object(digest, "ROOT", self.path.parent))
-        settings = config.Settings("key", selection_min_items=4, selection_target_items=4)
+        settings = config.Settings("key", selection_min_score=0, selection_min_items=4, selection_target_items=4)
         slot = Schedule(settings).slot(date(2026, 1, 2), "morning")
         links = ["https://github.com/org/tool/releases/tag/patch",
                  "https://github.com/org/tool/releases/tag/feature",
@@ -228,7 +236,7 @@ class ServiceTests(unittest.TestCase):
     def test_empty_model_result_recovers_a_verifiable_candidate(self):
         root = self.path.parent
         self.enterContext(patch.object(service.news, "ROOT", root))
-        settings = config.Settings("key", selection_min_items=1, selection_max_items=3)
+        settings = config.Settings("key", selection_min_score=0, selection_min_items=1, selection_max_items=3)
         slot = Schedule(settings).slot(date(2026, 1, 2), "morning")
         candidate = {
             "title": "Example SDK v1.2.3",
@@ -260,7 +268,7 @@ class ServiceTests(unittest.TestCase):
         answer = {"items": [dict(candidate_id=1, title="测试标题", category=digest.TOPICS[0],
                                 summary="测试事实", impact="具体影响")]}
         with patch.object(service.feeds, "collect_pool", return_value={"statuses": [status], "entries": [row]}) as collect, \
-                patch.object(service.llm, "chat_json", return_value=answer) as chat, \
+                patch.object(service.llm, "chat_json", side_effect=[approved(), answer] * 3) as chat, \
                 patch.object(digest, "publish") as publish:
             morning = service.preview_now(settings=settings, now=now)
             evening = service.preview_now("evening", settings=settings, now=now)
@@ -274,7 +282,7 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(result["issue"]["items"][0]["url"], row["url"])
             self.assertEqual(result["sources"], [dict(name="测试源", ok=True, count=1)])
         self.assertEqual(collect.call_args_list[1].args[1:], (now - timedelta(hours=10), now))
-        self.assertEqual(chat.call_count, 3)
+        self.assertEqual(chat.call_count, 6)
         publish.assert_not_called()
         self.assertEqual(draft.read_text(encoding="utf-8"), "official draft")
         self.assertEqual(db.recent_jobs(), [])

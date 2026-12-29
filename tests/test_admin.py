@@ -162,6 +162,16 @@ class AdminTests(unittest.TestCase):
         settings = config.load_settings()
         self.assertEqual(settings.selection_min_items, 2)
         self.assertEqual(settings.selection_prefer_tiers, ("official", "priority_x"))
+        self.assertEqual(settings.selection_min_score, 7)
+        self.assertIn("github-sglang", [s["id"] for s in state["builtin_sources"]])
+        self.assertEqual(len(state["news_sources"]), 1)
+        for invalid in [True, -1, 11]:
+            self.call(url, dict(section="selection", value=dict(selection, min_score=invalid),
+                                revision=state["revision"]), 400)
+        selection.update(min_score=7, target_items=10, max_items=15)
+        state = self.call(url, dict(section="selection", value=selection, revision=state["revision"]))
+        self.assertEqual(state["selection"]["min_score"], 7)
+        self.assertEqual(config.load_settings().selection_target_items, 10)
 
     def test_trending_config_refresh_and_public_cache(self):
         self.enterContext(patch.object(db, "DB_PATH", self.root / "test.db"))

@@ -97,6 +97,7 @@ def view(root):
                            url=s["url"], enabled=config._as_bool(s.get("enabled"), True),
                            **{key: s[key] for key in ("kind", "tier", "priority", "max_items", "since", "language") if key in s})
                       for i, s in enumerate(sources, 1)],
+        builtin_sources=config.DEFAULT_NEWS_SOURCES,
         source_pool=dict(enabled=settings.source_pool_enabled,
                          max_candidates=settings.source_pool_max_candidates,
                          default_max_items=settings.source_pool_default_max_items),
@@ -244,12 +245,17 @@ def save(root, data):
                 _save_sources(cfg, row["sources"])
         elif section == "selection":
             low, target, high = (_integer(row, "min_items", 15),
-                                 _integer(row, "target_items", 8),
+                                 _integer(row, "target_items", 15),
                                  _integer(row, "max_items", 15))
             if not low <= target <= high:
                 raise Invalid("最低条数、目标条数和日报上限必须按顺序设置")
             selection = cfg.setdefault("selection", {})
             selection.update(min_items=low, target_items=target, max_items=high)
+            if "min_score" in row:
+                try:
+                    selection["min_score"] = config.minimum_score(row["min_score"])
+                except ValueError as exc:
+                    raise Invalid(str(exc)) from None
             for key in ("prefer_tiers", "interests", "avoid"):
                 if key in row:
                     try:
