@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfoNotFoundError
 
 from . import config, notify
 from .editions import Schedule
-from .feishu_card import DEFAULT_TEMPLATE
+from .feishu_card import DEFAULT_TEMPLATE, check_reader_url
 
 ACCOUNT = "admin.secret"
 TTL = 8 * 3600
@@ -106,6 +106,7 @@ def view(root):
         legacy=channels is None and (root / "feishu.local.json").exists(),
         notifications=[dict(id=c["id"], type=c["type"], enabled=c.get("enabled", False),
                             include_trending=c.get("include_trending", False),
+                            reader_url=c.get("reader_url", "") if c["type"] == "feishu" else "",
                             template=c.get("template", DEFAULT_TEMPLATE), has_secret=bool(c.get("secret")),
                             has_webhook=bool(c.get("webhook") or c.get("url"))) for c in channels or []],
         schedule=dict(enabled=settings.schedule_enabled, mode=settings.schedule_mode,
@@ -172,6 +173,11 @@ def _channels(cfg, rows):
             _replace(item, row, "secret")
         if kind == "feishu":
             item["template"] = row.get("template", DEFAULT_TEMPLATE)
+            if "reader_url" in row:
+                try:
+                    item["reader_url"] = check_reader_url(field(row, "reader_url", False))
+                except ValueError as exc:
+                    raise Invalid(str(exc)) from None
         if item.get("webhook"):
             parsed = check_url(item["webhook"], True)
             if kind == "feishu" and (parsed.hostname != "open.feishu.cn" or

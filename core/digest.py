@@ -321,7 +321,8 @@ def notify_command(action: str, day: date | None, edition="morning", *, test_mod
             "count": len(issue["items"]), "notifications": delivery}
 
 
-def feishu_command(action: str, day: date | None, edition=None, *, include_trending=False, test_mode=False) -> dict:
+def feishu_command(action: str, day: date | None, edition=None, *, include_trending=False,
+                   test_mode=False, reader_url=None) -> dict:
     if action == "check":
         config = feishu.settings(ROOT)
         return {"enabled": config["enabled"], "signed": bool(config.get("secret")),
@@ -338,10 +339,16 @@ def feishu_command(action: str, day: date | None, edition=None, *, include_trend
         if day is None:
             raise ValueError("手动发送须指定 --date YYYY-MM-DD")
         return {"date": issue["date"], "feishu": feishu.deliver(ROOT, issue, test_mode=test_mode)}
+    # Mirror the first enabled Feishu destination without serializing its settings.
+    configured = notify.channels(ROOT)
+    options = (feishu.settings(ROOT) if configured is None else
+               next((c for c in configured if c["type"] == "feishu" and c.get("enabled")), {}))
+    if reader_url is None:
+        reader_url = options.get("reader_url", "")
     cards = {}
-    boards = notification_trending.load_boards(ROOT) if include_trending else ()
+    boards = notification_trending.load_boards(ROOT) if include_trending or options.get("include_trending") else ()
     for template in TEMPLATES:
-        pages, actual = prepare_pages(issue, template, boards=boards)
+        pages, actual = prepare_pages(issue, template, boards=boards, reader_url=reader_url)
         cards[template] = {"pages": [page["card"] for page in pages], "actual": actual,
                            "layout": issue.get("layout")}
     page = (Path(__file__).parent / "templates" / "feishu_preview.html").read_text(encoding="utf-8-sig")
@@ -381,6 +388,7 @@ def main():
     preview = actions.add_parser("preview", help="离线预览三种模板，默认最近一期")
     preview.add_argument("--date", type=date.fromisoformat)
     preview.add_argument("--include-trending", action="store_true", help="在预览中附上本地热榜快照")
+    preview.add_argument("--reader-url", help="仅在预览中指定公开阅读页地址")
     send = actions.add_parser("send", help="向已启用的机器人实际发送一份已发布简报")
     send.add_argument("--date", type=date.fromisoformat, required=True)
     send.add_argument("--test", action="store_true", help="测试发送，不读取或写入生产防重标记")
@@ -419,6 +427,7 @@ def main():
     elif args.action == "feishu":
         output = feishu_command(args.operation, getattr(args, "date", None), getattr(args, "edition", None),
                                 include_trending=getattr(args, "include_trending", False),
+                                reader_url=getattr(args, "reader_url", None),
                                 test_mode=getattr(args, "test", False))
     elif args.action == "notify":
         output = notify_command(args.operation, getattr(args, "date", None), getattr(args, "edition", None) or "morning",

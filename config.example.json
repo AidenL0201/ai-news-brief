@@ -406,7 +406,8 @@
       "id": "feishu-main",
       "type": "feishu",
       "enabled": false,
-      "include_trending": false,
+      "include_trending": true,
+      "reader_url": "",
       "webhook": "",
       "secret": "",
       "template": "headlines"

@@ -10,7 +10,7 @@ import re
 import time
 
 from .editions import delivery_key
-from .feishu_card import DEFAULT_TEMPLATE, encode, MAX_BYTES, prepare_pages, TEMPLATES
+from .feishu_card import DEFAULT_TEMPLATE, check_reader_url, encode, MAX_BYTES, prepare_pages, TEMPLATES
 from . import notification_trending
 
 CONFIG = "feishu.local.json"
@@ -36,6 +36,8 @@ def settings(root: Path) -> dict:
         raise ValueError(f"{CONFIG} 的 enabled 须为 true 或 false")
     if type(data.get("include_trending", False)) is not bool:
         raise ValueError("include_trending 须为 true 或 false")
+    if "reader_url" in data:
+        data["reader_url"] = check_reader_url(data["reader_url"])
     if data["enabled"]:
         url = data.get("webhook")
         if not isinstance(url, str) or not re.fullmatch(
@@ -121,7 +123,8 @@ def deliver(root: Path, issue: dict, *, test_mode: bool = False, include_trendin
         attach = config.get("include_trending") or (test_mode and include_trending)
         boards = notification_trending.load_boards(root) if attach else ()
         pages, template = prepare_pages(issue, config.get("template", DEFAULT_TEMPLATE), boards=boards,
-                                        require_trending=test_mode and include_trending)
+                                        require_trending=test_mode and include_trending,
+                                        reader_url=config.get("reader_url", ""))
         bodies = [request_body(page, config.get("secret", "")) for page in pages]
         marker = None
         if not test_mode:

@@ -238,6 +238,14 @@ if(!issues.length){
   const edition=x=>x.edition==="evening"?"晚报":"早报";
   const key=x=>x.date+(x.edition==="evening"?"-evening":"");
   issues.forEach(issue=>pick.add(new Option(issue.date+" "+edition(issue),key(issue))));
+  const requested=new URLSearchParams(location.search).get("issue");
+  if(issues.some(issue=>key(issue)===requested))pick.value=requested;
+  function rememberEdition(){
+    if(location.protocol==="file:")return;
+    const url=new URL(location.href);
+    url.searchParams.set("issue",pick.value);
+    history.replaceState(null,"",url);
+  }
   topics.forEach(topic=>cat.add(new Option(topic,topic)));
   let cap=30;
   function link(label,url){
@@ -314,9 +322,9 @@ if(!issues.length){
     }
     byId("more").hidden=(!keyword&&(!cat.value||issue.layout==="channels"))||rows.length<=cap;
   }
-  pick.onchange=()=>{q.value="";cap=30;render()};
+  pick.onchange=()=>{q.value="";cap=30;rememberEdition();render()};
   q.oninput=cat.onchange=()=>{cap=30;render()};
-  byId("reset").onclick=()=>{pick.selectedIndex=0;cat.value="";q.value="";cap=30;render()};
+  byId("reset").onclick=()=>{pick.selectedIndex=0;cat.value="";q.value="";cap=30;rememberEdition();render()};
   byId("more").onclick=()=>{cap+=30;render()};
   render();
 }

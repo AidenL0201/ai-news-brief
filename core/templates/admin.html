@@ -177,6 +177,7 @@ textarea{resize:vertical;min-height:88px}
 <label><input name="clear_webhook" type="checkbox">清除 Webhook</label>
 <label data-sign><input name="clear_secret" type="checkbox">清除签名密钥</label>
 <label data-card>飞书卡片<select name="template"><option value="headlines">标题速览（默认展开前三个渠道）</option><option value="focus">按渠道折叠 / 精选要闻</option><option value="full">完整简报</option></select></label>
+<label data-card>公开阅读页地址（可选）<input name="reader_url" type="url" placeholder="https://news.example.org/reader"></label>
 <label><input name="include_trending" type="checkbox">附带 GitHub 热榜</label>
 </template>
 <script>
@@ -378,7 +379,10 @@ function addRow(values,existing){
     type.disabled=existing
     type.onchange=()=>{
       for(const el of node.querySelectorAll('[data-sign]')) el.hidden=!['feishu','dingtalk'].includes(type.value)
-      node.querySelector('[data-card]').hidden=type.value!=='feishu'
+      for(const el of node.querySelectorAll('[data-card]')){
+        el.hidden=type.value!=='feishu'
+        el.querySelector('input,select').disabled=el.hidden
+      }
     }
     type.onchange()
   }

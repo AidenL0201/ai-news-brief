@@ -17,7 +17,7 @@ from urllib.request import Request, urlopen
 from .editions import delivery_key, title
 from . import feishu, notification_trending
 from .config import read_config
-from .feishu_card import DEFAULT_TEMPLATE, prepare_pages, TEMPLATES
+from .feishu_card import DEFAULT_TEMPLATE, check_reader_url, prepare_pages, TEMPLATES
 
 CONFIG = "config.json"
 
@@ -39,6 +39,8 @@ def parse_channels(cfg: dict) -> list[dict] | None:
         item = dict(channel)
         item["id"] = str(item.get("id") or f"channel-{i}").strip()
         item["type"] = str(item.get("type") or "webhook").strip().lower()
+        if item["type"] == "feishu" and "reader_url" in item:
+            item["reader_url"] = check_reader_url(item["reader_url"])
         if type(item.get("enabled", False)) is not bool:
             raise ValueError(f"notifications 第 {i} 项 enabled 须为 true 或 false")
         if type(item.get("include_trending", False)) is not bool:
@@ -191,7 +193,8 @@ def _deliver_one(root: Path, issue: dict, channel: dict, boards, *, test_mode=Fa
         details = {}
         if channel["type"] == "feishu":
             requested = channel.get("template", DEFAULT_TEMPLATE)
-            pages, actual = prepare_pages(issue, requested, boards=boards, require_trending=require_trending)
+            pages, actual = prepare_pages(issue, requested, boards=boards, require_trending=require_trending,
+                                          reader_url=channel.get("reader_url", ""))
             bodies = [feishu.request_body(page, str(channel.get("secret", ""))) for page in pages]
             dispatched = True
             result = feishu.dispatch(webhook, bodies)

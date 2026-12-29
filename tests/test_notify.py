@@ -27,6 +27,35 @@ class NotifyTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_feishu_preview_matches_delivery_with_edition_link_and_daily_board(self):
+        destination = dict(id="card", type="feishu", enabled=True, include_trending=True,
+                           reader_url="https://news.example.org/reader/",
+                           webhook="https://open.feishu.cn/open-apis/bot/v2/hook/mock-id", secret="mock-secret")
+        self.config.write_text(json.dumps({"notifications": [destination]}), encoding="utf-8")
+        row = dict(self.issue["items"][0], channel="来源", label="报道")
+        issue = dict(self.issue, items=[row], layout="channels", note="本期重点", edition="evening")
+        with patch.object(digest, "ROOT", self.root), patch.object(digest, "load_issues", return_value=[issue]), \
+                patch.object(notify.notification_trending, "load_boards", return_value=[BOARD]), \
+                patch.object(notify.feishu, "post", return_value=(0, "")) as post:
+            path = digest.feishu_command("preview", None)["preview"]
+            post.assert_not_called()
+            preview = Path(path).read_text(encoding="utf-8")
+            data = json.loads(preview.split('id="data">')[1].split('</script>')[0])
+            self.assertEqual(notify.deliver(self.root, issue)["status"], "sent")
+        card = json.loads(post.call_args.args[1])["card"]
+        self.assertEqual(data["headlines"]["pages"], [card])
+        lead, navigation, stories, board = card["body"]["elements"]
+        self.assertIn(issue["note"], lead["content"])
+        url = "https://news.example.org/reader?issue=2026-01-02-evening"
+        self.assertIn(f"[阅读本期网页版 ↗]({url})", navigation["content"])
+        self.assertIn(f"[GitHub 日榜 ↗]({url}#trending)", navigation["content"])
+        self.assertTrue(stories["expanded"])
+        self.assertFalse(board["expanded"])
+        self.assertIn("GitHub 日榜", board["header"]["title"]["content"])
+        self.assertIn("https://github.com/org/tool", str(board))
+        for secret in ("mock-secret", "mock-id"):
+            self.assertNotIn(secret, preview)
+
     def test_multiple_channels_and_markers(self):
         self.config.write_text(json.dumps({"notifications": [
             {"id": "a", "type": "webhook", "enabled": True, "webhook": "https://example.org/a"},

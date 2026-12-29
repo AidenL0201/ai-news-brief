@@ -69,6 +69,28 @@ class AdminTests(unittest.TestCase):
         admin.set_account(self.root, **self.creds)
         self.call("/api/admin/config", expected=401)
 
+    def test_reader_address_rejects_nonpublic_fields_and_keeps_channel_secrets(self):
+        self.sign_in()
+        endpoint = "/api/admin/config"
+        state = self.call(endpoint)
+        row = dict(id="card", type="feishu", enabled=True, include_trending=True,
+                   webhook="https://open.feishu.cn/open-apis/bot/v2/hook/private-hook",
+                   secret="private-secret", reader_url="http://example.org:8090/reader")
+        state = self.call(endpoint, dict(section="notifications", value=[row], revision=state["revision"]))
+        saved, = state["notifications"]
+        self.assertEqual(saved["reader_url"], row["reader_url"])
+        for url in ("javascript:alert(1)", "https://user:pass@news.example/reader",
+                    "https://news.example/reader?key=private-value", "https://news.example/reader#trending",
+                    "https://news.example/admin", "https://news.example:99999/reader"):
+            self.call(endpoint, dict(section="notifications", value=[dict(saved, reader_url=url)],
+                                     revision=state["revision"]), 400)
+        state = self.call(endpoint, dict(section="notifications", value=[dict(saved, reader_url="")],
+                                         revision=state["revision"]))
+        self.assertTrue(state["notifications"][0]["include_trending"])
+        self.assertEqual(state["notifications"][0]["reader_url"], "")
+        self.assertTrue(state["notifications"][0]["has_webhook"])
+        self.assertTrue(state["notifications"][0]["has_secret"])
+
     def test_service_routes(self):
         (self.root / "index.html").write_text("reader")
         self.assertEqual(self.call("/reader"), "reader")

@@ -152,8 +152,12 @@ class ChannelTests(unittest.TestCase):
         issue = self.issue([self.row(i, source_name=f"栏目{i//5}") for i in range(30)])
         issue["note"] = "这里是本期唯一的导读。"
         with patch.object(feishu_card, "MAX_BYTES", 1550):
-            pages, _ = feishu_card.prepare_pages(issue, "headlines", boards=[BOARD])
+            pages, _ = feishu_card.prepare_pages(issue, "headlines", boards=[BOARD],
+                                                 reader_url="https://news.example/reader")
         self.assertGreater(len(pages), 6)
+        self.assertEqual(str(pages).count("阅读本期网页版"), 1)
+        self.assertIn("https://news.example/reader?issue=2026-12-29)", str(pages[0]))
+        self.assertNotIn("news.example", str(pages[1:]))
         self.assertEqual(str(pages).count(issue["note"]), 1)
         self.assertIn(issue["note"], pages[0]["card"]["body"]["elements"][0]["content"])
         for page in pages:
@@ -163,6 +167,20 @@ class ChannelTests(unittest.TestCase):
                     self.assertEqual(block["expanded"], label in ("栏目0", "栏目1", "栏目2"))
         for row in issue["items"]:
             self.assertEqual(str(pages).count(row["url"] + ")"), 1)
+
+    def test_trending_stays_together_unless_the_board_itself_exceeds_one_card(self):
+        issue = self.issue([self.row(i) for i in range(5)])
+        board = dict(BOARD, items=[dict(rank=i, repo=f"org/tool-{i:02}") for i in range(1, 12)])
+        for limit in (2500, 1700):
+            with self.subTest(limit=limit), patch.object(feishu_card, "MAX_BYTES", limit):
+                pages, _ = feishu_card.prepare_pages(issue, "headlines", boards=[board])
+                with_ranking = [p for p in pages if "GitHub 日榜" in str(p)]
+                self.assertEqual(len(with_ranking) == 1, limit == 2500)
+                self.assertNotIn("GitHub 日榜", str(pages[0]))
+                self.assertTrue(all(len(feishu_card.encode(p)) + feishu_card.SIGNATURE_BYTES <= limit
+                                    for p in pages))
+                for item in board["items"]:
+                    self.assertEqual(str(pages).count("https://github.com/" + item["repo"] + ")"), 1)
 
     def test_publish_archive_markdown_reader_sync_and_idempotence(self):
         (self.root / "reader.html").write_bytes((digest.ROOT / "reader.html").read_bytes())

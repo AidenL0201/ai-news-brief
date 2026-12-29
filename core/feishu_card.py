@@ -4,9 +4,9 @@ from __future__ import annotations
 import json
 import re
 from itertools import groupby, islice
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
-from .editions import title
+from .editions import issue_key, title
 from . import notification_trending
 
 DEFAULT_TEMPLATE = "headlines"
@@ -29,6 +29,40 @@ def link(label: str, url: str) -> str:
     # Validation has already restricted the scheme to http(s). Escape link delimiters.
     target = quote(url, safe=":/?#@!$&'+,;=%-._~")
     return f"[{safe(label)}]({target})"
+
+
+def check_reader_url(value):
+    """Only a public reading endpoint, never a webhook or a signed URL."""
+    if value == "":
+        return value
+    try:
+        if isinstance(value, str) and not re.search(r'[\s\\?#<>"]', value):
+            parts = urlsplit(value)
+            if (parts.scheme in ("http", "https") and parts.hostname and parts.username is None
+                    and parts.port != 0 and parts.path.rstrip("/").endswith("/reader")):
+                return value.rstrip("/")
+    except ValueError:
+        pass
+    raise ValueError("请填写以 /reader 结尾的公开 HTTP 或 HTTPS 阅读页地址，不含账号、参数或锚点")
+
+
+def _navigation(issue, reader_url, boards):
+    if not reader_url:
+        return ""
+    url = check_reader_url(reader_url) + "?issue=" + issue_key(issue)
+    links = [link("阅读本期网页版 ↗", url)]
+    if boards:
+        label = "GitHub 日榜" if len(boards) == 1 and boards[0]["since"] == "daily" else "GitHub 热榜"
+        links.append(link(label + " ↗", url + "#trending"))
+    return "　·　".join(links)
+
+
+def _board_panel(board):
+    heading = f"GitHub {notification_trending.label(board)} · 共 {len(board['items'])} 个项目"
+    info = grey(notification_trending.timestamp(board)) + " · " + link("查看原榜", board["url"])
+    rows = [md(f"{row['rank']}. {link(row['repo'], notification_trending.repo_url(row))}")
+            for row in board["items"]]
+    return panel(heading, [md(info), *rows])
 
 
 def plain(text: str) -> dict:
@@ -120,7 +154,7 @@ def _channel_blocks(rows, template, offset, expanded):
         yield block
 
 
-def build(issue: dict, template: str, *, expanded=None) -> dict:
+def build(issue: dict, template: str, *, expanded=None, navigation="") -> dict:
     rows = issue["items"]
     count = len(rows)
     card = {
@@ -136,6 +170,8 @@ def build(issue: dict, template: str, *, expanded=None) -> dict:
     if issue.get("note"):
         blocks.append(md("**本期导读**  " + safe(issue["note"])) if issue.get("layout") == "channels" and rows
                       else md(grey(issue["note"])))
+    if navigation:
+        blocks.append(md(navigation))
     if issue.get("layout") == "channels":
         if expanded is None:
             expanded = _first_channels(rows)
@@ -160,22 +196,18 @@ def build(issue: dict, template: str, *, expanded=None) -> dict:
     return {"msg_type": "interactive", "card": card}
 
 
-def prepare(issue: dict, template: str, *, boards=(), require_trending=False) -> tuple[dict, str]:
+def prepare(issue: dict, template: str, *, boards=(), require_trending=False, reader_url="") -> tuple[dict, str]:
     if template not in TEMPLATES:
         raise ValueError("template 须为 focus、headlines 或 full")
     if require_trending and not boards:
         raise ValueError("没有可用热榜快照，未发送测试消息")
     # Keep one notification per issue. Never cut a URL, a sentence or a JSON body.
     for variant in dict.fromkeys((template, "headlines")):
-        payload = build(issue, variant)
+        payload = build(issue, variant, navigation=_navigation(issue, reader_url, boards))
         if len(encode(payload)) + SIGNATURE_BYTES <= MAX_BYTES:
             blocks = payload["card"]["body"]["elements"]
             for board in boards:
-                heading = "GitHub 热榜 · " + notification_trending.label(board)
-                metadata = grey(notification_trending.timestamp(board))
-                rows = [md(f"{row['rank']}. {link(row['repo'], notification_trending.repo_url(row))}")
-                        for row in board["items"]]
-                blocks.append(panel(heading, [md(f"{metadata} · {link('查看榜单', board['url'])}"), *rows]))
+                blocks.append(_board_panel(board))
                 if len(encode(payload)) + SIGNATURE_BYTES > MAX_BYTES:
                     if require_trending:
                         raise ValueError("热榜无法完整放入测试卡片，未发送")
@@ -184,10 +216,11 @@ def prepare(issue: dict, template: str, *, boards=(), require_trending=False) ->
     raise ValueError("标题版仍超过飞书单条消息大小限制，未推送")
 
 
-def prepare_pages(issue, template, *, boards=(), require_trending=False):
+def prepare_pages(issue, template, *, boards=(), require_trending=False, reader_url=""):
     """Preflight every part before sending. Keep channels together whenever possible."""
     if issue.get("layout") != "channels":
-        payload, actual = prepare(issue, template, boards=boards, require_trending=require_trending)
+        payload, actual = prepare(issue, template, boards=boards, require_trending=require_trending,
+                                  reader_url=reader_url)
         return [payload], actual
     if template not in TEMPLATES or (require_trending and not boards):
         raise ValueError("请检查模板或热榜快照")
@@ -195,11 +228,12 @@ def prepare_pages(issue, template, *, boards=(), require_trending=False):
     rows = issue["items"]
     # Compute once for the whole edition, including sections split across cards.
     expanded = _first_channels(rows)
+    navigation = _navigation(issue, reader_url, boards)
     start = 0
 
     def page(chunk):
         return build(dict(issue, items=chunk, _offset=start, note=None if start else issue.get("note")),
-                     template, expanded=expanded)
+                     template, expanded=expanded, navigation="" if start else navigation)
 
     def fits(payload):
         return len(encode(payload)) + SIGNATURE_BYTES + 100 <= MAX_BYTES
@@ -219,22 +253,30 @@ def prepare_pages(issue, template, *, boards=(), require_trending=False):
             current.append(row)
     pages.append(page(current))
     for board in boards:
-        heading = "GitHub 热榜 · " + notification_trending.label(board)
-        info = grey(notification_trending.timestamp(board)) + " · " + link("查看榜单", board["url"])
-        block = panel(heading, [md(info)])
+        block = _board_panel(board)
         blocks = pages[-1]["card"]["body"]["elements"]
         blocks.append(block)
-        for row in board["items"]:
-            story = md(f"{row['rank']}. {link(row['repo'], notification_trending.repo_url(row))}")
+        if fits(pages[-1]):
+            continue
+        # Move the whole ranking to the next card before splitting a large board.
+        blocks.pop()
+        empty = dict(issue, items=[], note=None)
+        pages.append(build(empty, template))
+        pages[-1]["card"]["body"]["elements"].append(block)
+        if fits(pages[-1]):
+            continue
+        heading = block["header"]["title"]["content"]
+        info, *stories = block["elements"]
+        block["elements"] = [info]
+        for story in stories:
             block["elements"].append(story)
             if not fits(pages[-1]):
                 block["elements"].pop()
                 if len(block["elements"]) == 1:
-                    blocks.pop()
-                pages.append(build(dict(issue, items=[], note=None), template))
-                blocks = pages[-1]["card"]["body"]["elements"]
-                block = panel(heading, [md(info), story])
-                blocks.append(block)
+                    raise ValueError("单条热榜内容超过飞书限制，未推送")
+                pages.append(build(empty, template))
+                block = panel(heading, [info, story])
+                pages[-1]["card"]["body"]["elements"].append(block)
     for index, payload in enumerate(pages, 1):
         card = payload["card"]
         if len(pages) > 1:
