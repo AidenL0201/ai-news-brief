@@ -64,12 +64,17 @@ def _check_window(batch, slot):
         raise PoolError("此批次与当前期号或截稿窗口不符，请重新采集")
 
 
-def _edit(batch, slot, settings):
+def _edit(batch, slot, settings, *, report=None):
     if batch["status"] == "failed":
         raise PoolError("所有渠道采集失败，请核对渠道状态后重试")
     if not batch["entries"] and batch["status"] != "collected":
         raise PoolError("部分渠道异常且没有新内容，已停止生成，请核对采集状态")
-    return channels.compose(batch, slot, settings)
+    earlier = [i for i in news.load_issues() if news.issue_key(i) < slot.key]
+    history = list(news.recent(slot.day, earlier, slot.edition))
+    # Give previous featured stories precedence over high-volume feeds in the review prompt.
+    featured = {i["items"][p["id"]-1]["url"] for i in earlier for p in i.get("selection", [])}
+    history.sort(key=lambda r: (r["url"] not in featured, "arxiv.org/" in r["url"]))
+    return channels.compose(batch, slot, settings, history=history, report=report)
 
 
 def preview_now(edition="auto", *, settings=None, now=None):
@@ -94,14 +99,15 @@ def preview_now(edition="auto", *, settings=None, now=None):
               "sources": [{key: row[key] for key in ("name", "ok", "count", "error", "warning", "upstream_errors", "upstream_error", "fallback")
                            if key in row} for row in statuses]}
     try:
-        issue, editing = _edit(batch, slot, settings)
+        review = {}
+        issue, editing = _edit(batch, slot, settings, report=review)
     except PoolError as exc:
         return {**result, "error": str(exc)}
     except (OSError, RuntimeError):
         return {**result, "error": "测试生成失败，请检查模型连接和服务配置"}
     except ValueError:
         return {**result, "error": "测试稿未通过校验，请检查原文和模型输出"}
-    return {**result, "issue": issue, "editing": editing,
+    return {**result, "issue": issue, "editing": editing, "review": review,
             "trending": trending.public_boards(settings)}
 
 
@@ -140,8 +146,9 @@ def generate(publish: bool = False, *, slot=None, settings=None, now=None, batch
             batch = db.source_pool(batch_id)
             _check_window(batch, slot)
         db.link_pool(job_id, batch["id"])
-        issue, editing = _edit(batch, slot, settings)
-        db.save_draft(job_id, slot.key, issue)
+        review = {}
+        issue, editing = _edit(batch, slot, settings, report=review)
+        db.save_draft(job_id, slot.key, dict(issue, _decisions=review["decisions"]))
         draft = ROOT / "drafts" / f"{slot.key}.json"
         news.write_file(draft, json.dumps(issue, ensure_ascii=False, indent=2) + "\n")
         published = None
@@ -160,7 +167,7 @@ def generate(publish: bool = False, *, slot=None, settings=None, now=None, batch
                              "reason": "archive_conflict", "message": str(exc)}
                 job_status = "skipped"
         db.finish_job(job_id, job_status, len(issue["items"]))
-        return {"job_id": job_id, "issue": issue, "published": published, "editing": editing,
+        return {"job_id": job_id, "issue": issue, "published": published, "editing": editing, "review": review,
                 "batch_id": batch["id"], "source_status": batch["statuses"],
                 "trending": trending.public_boards(settings)}
     except Exception as exc:

@@ -73,6 +73,20 @@ h3{font-size:22px;line-height:1.42}
 #results{margin-top:18px}
 #results>article:last-child{border-bottom:0}
 #more{margin-top:20px}
+.editions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.editions button{font-size:14px;background:var(--soft);border:1px solid var(--rule);color:var(--teal)}
+.editions button[aria-pressed=true]{background:var(--button-bg);border-color:var(--button-bg);color:var(--button-ink)}
+.editions small{color:var(--gray);margin-inline-start:auto}
+.editions select{max-width:100%;font-size:14px}
+.related,.watch-posts{color:var(--teal);font-size:14px}
+summary{cursor:pointer}
+.related a{display:block;margin:7px 0}
+.watch-posts{margin-bottom:20px;padding:12px 16px;border-inline-start:3px solid var(--teal);background:var(--soft)}
+.watch-posts summary{font-weight:600;overflow-wrap:anywhere}
+.watch-posts article{color:var(--ink)}
+.watch-posts blockquote{margin:0;font:italic 16px/1.6 Georgia,serif;color:var(--muted-strong)}
+.channel .more-rows{margin:12px 0;font-size:14px}
+@media(max-width:650px){.editions small{width:100%}.editions button{padding:7px 10px}.editions{gap:6px}}
 .channels{display:grid;grid-template-columns:224px minmax(0,1fr);gap:clamp(24px,4vw,60px);align-items:start}
 .directory{position:sticky;top:15px;display:grid;gap:3px;max-height:calc(100vh - 40px);overflow:auto}
 .channel-picker{display:none}
@@ -165,6 +179,19 @@ __TRENDING_VIEW__
 </section>
 <section id="reader" hidden>
   <div class="edition"><div><h2 id="heading" class="serif"></h2><p id="subtitle" class="small"></p></div></div>
+  <div id="editions" class="editions" hidden>
+    <button id="curated" aria-pressed="true">本期精选</button>
+    <button id="library" aria-pressed="false">全量新闻库</button>
+    <select id="paper-type" aria-label="按论文公告类型筛选" hidden>
+      <option value="">全部记录</option>
+      <option value="other">非论文</option>
+      <option value="paper">全部论文</option>
+      <option value="new">新稿</option>
+      <option value="cross">跨列</option>
+      <option value="replace">修订与跨列修订</option>
+    </select>
+    <small id="scope-note"></small>
+  </div>
   <div class="filters">
     <select id="date" aria-label="选择期号"></select>
     <select id="category" aria-label="选择领域"><option value="">全部领域</option></select>
@@ -239,11 +266,14 @@ if(!issues.length){
   const key=x=>x.date+(x.edition==="evening"?"-evening":"");
   issues.forEach(issue=>pick.add(new Option(issue.date+" "+edition(issue),key(issue))));
   const requested=new URLSearchParams(location.search).get("issue");
+  let library=new URLSearchParams(location.search).get("view")==="all";
+  const paperType=byId("paper-type");
   if(issues.some(issue=>key(issue)===requested))pick.value=requested;
   function rememberEdition(){
     if(location.protocol==="file:")return;
     const url=new URL(location.href);
     url.searchParams.set("issue",pick.value);
+    if(library)url.searchParams.set("view","all");else url.searchParams.delete("view");
     history.replaceState(null,"",url);
   }
   topics.forEach(topic=>cat.add(new Option(topic,topic)));
@@ -251,7 +281,7 @@ if(!issues.length){
   function link(label,url){
     const a=el("a","",label+" ↗");a.href=url;a.target="_blank";a.rel="noopener noreferrer";return a;
   }
-  function card(row,i){
+  function card(row,i,related=[]){
     const article=el("article"),tag=el("div","tag",row.label||row.category);
     tag.prepend(el("span","num",String(i+1).padStart(2,"0")));
     const why=el("p","impact",row.impact);why.prepend(el("b","","影响"));
@@ -264,13 +294,39 @@ if(!issues.length){
     if(row.original&&row.original!==row.summary)article.append(el("blockquote","",row.original));
     if(row.impact)article.append(why);
     article.append(meta);
+    if(related.length){
+      const details=el("details","related");
+      details.append(el("summary","","相关报道 · "+related.length+" 条"));
+      for(const r of related)details.append(link(r.source+" · "+r.title,r.url));
+      article.append(details);
+    }
     return article;
+  }
+  function highlights(issue,picks){
+    const groups=new Map();
+    for(const p of picks){
+      if(!groups.has(p.section))groups.set(p.section,[]);
+      groups.get(p.section).push(p);
+    }
+    let index=0;
+    for(const [name,group] of groups){
+      const watch=name==="Tibo · @thsottiaux";
+      const area=el(watch?"details":"div",watch?"watch-posts":name==="今日必读"?"lead":"stories");
+      if(watch){
+        const reset=group.find(p=>/reset|重置/i.test(issue.items[p.id-1].original||""));
+        area.append(el("summary","",name+" · "+group.length+" 条"+(reset?"　"+issue.items[reset.id-1].title:"")));
+      }else section(name+" · "+group.length);
+      group.forEach((p,i)=>area.append(card(issue.items[p.id-1],watch?i:index++,
+        p.related.map(n=>issue.items[n-1]))));
+      out.append(area);
+    }
+    if(!picks.length)out.append(el("p","small","当前没有匹配的精选，可在全量新闻库查看。"));
   }
   function channels(rows){
     const groups=new Map(),index=el("nav","directory"),body=el("div");
     rows.forEach((row,i)=>{
       if(!groups.has(row.channel))groups.set(row.channel,[]);
-      groups.get(row.channel).push(card(row,i));
+      groups.get(row.channel).push({row,i});
     });
     index.setAttribute("aria-label","按渠道阅读");
     const picker=el("select","channel-picker");
@@ -293,7 +349,19 @@ if(!issues.length){
       if(name==="Tibo · @thsottiaux")area.classList.add("tracked");
       area.tabIndex=-1;
       head.append(el("h2","serif",name),el("span","channel-count",articles.length+" 条"),back);
-      area.append(head,...articles);body.append(area);
+      area.append(head);
+      let end=0;
+      const more=el("button","more-rows");
+      function appendRows(){
+        more.remove();
+        const next=Math.min(end+30,articles.length);
+        for(;end<next;end++)area.append(card(articles[end].row,articles[end].i));
+        if(end<articles.length){
+          more.textContent="继续查看 "+name+" · 还剩 "+(articles.length-end)+" 条";
+          area.append(more);
+        }
+      }
+      more.onclick=appendRows;appendRows();body.append(area);
     }
     out.classList.add("channels");out.append(index,body);
   }
@@ -303,13 +371,34 @@ if(!issues.length){
   function render(){
     out.replaceChildren();out.classList.remove("channels");
     const keyword=q.value.trim().toLowerCase(),issue=issues.find(x=>key(x)===pick.value);
-    const rows=(keyword?issues:[issue]).flatMap(d=>d.items).filter(r=>
-      (!cat.value||cat.value===r.category)&&[r.title,r.summary,r.impact,r.source,r.category,r.channel,r.original,r.label,r.also].join(" ").toLowerCase().includes(keyword));
+    const hasPicks=Array.isArray(issue.selection),selected=hasPicks&&!library&&!keyword;
+    const tabs=byId("editions");
+    tabs.hidden=!hasPicks||!!keyword;
+    byId("curated").textContent="本期精选 "+(issue.selection||[]).length;
+    byId("library").textContent="全量新闻库 "+issue.items.length.toLocaleString("zh-CN");
+    byId("curated").setAttribute("aria-pressed",String(selected));
+    byId("library").setAttribute("aria-pressed",String(library));
+    byId("scope-note").textContent=library?"仅在网页展示":"机器人仅推送精选";
+    const paper=r=>r.paper_type||/^arXiv /i.test(r.channel)||/^https?:\/\/(?:www\.)?(arxiv\.org\/|huggingface\.co\/papers\/)/i.test(r.url);
+    paperType.hidden=!library||!issue.items.some(paper);
+    const fits=r=>{
+      if(cat.value&&cat.value!==r.category)return false;
+      if(keyword)return [r.title,r.summary,r.impact,r.source,r.category,r.channel,r.original,r.label,r.also].join(" ").toLowerCase().includes(keyword);
+      if(paperType.hidden||!paperType.value)return true;
+      if(paperType.value==="paper")return !!paper(r);
+      if(paperType.value==="other")return !paper(r);
+      if(paperType.value==="replace")return (r.paper_type||"").startsWith("replace");
+      return r.paper_type===paperType.value;
+    };
+    const picks=selected?issue.selection.filter(p=>fits(issue.items[p.id-1])):[];
+    const rows=selected?picks.map(p=>issue.items[p.id-1]):(keyword?issues:[issue]).flatMap(d=>d.items).filter(fits);
     byId("heading").textContent=keyword?"搜索结果":issue.date.replace("-"," 年 ").replace("-"," 月 ")+" 日 · "+edition(issue);
-    const scope=keyword?"全部 "+issues.length+" 期":issue.layout==="channels"?new Set(rows.map(r=>r.channel)).size+" 个渠道":"本期";
+    const scope=keyword?"全部 "+issues.length+" 期":selected?"精选":issue.layout==="channels"?new Set(rows.map(r=>r.channel)).size+" 个渠道":"本期";
     byId("subtitle").textContent=scope+" · "+rows.length+" 条";
-    byId("note").hidden=!!keyword||!issue.note;byId("note").textContent=issue.note||"";
-    if(!keyword&&issue.layout==="channels"&&rows.length){
+    byId("note").hidden=!!keyword||!issue.note||(hasPicks&&library)||!!cat.value;byId("note").textContent=issue.note||"";
+    if(selected){
+      highlights(issue,picks);
+    }else if(!keyword&&issue.layout==="channels"&&rows.length){
       channels(rows);
     }else if(!keyword&&!cat.value&&rows.length){
       section("今日要闻");
@@ -322,9 +411,15 @@ if(!issues.length){
     }
     byId("more").hidden=(!keyword&&(!cat.value||issue.layout==="channels"))||rows.length<=cap;
   }
-  pick.onchange=()=>{q.value="";cap=30;rememberEdition();render()};
+  function switchLibrary(value){
+    library=value;paperType.value="";q.value="";cap=30;rememberEdition();render();
+  }
+  byId("curated").onclick=()=>switchLibrary(false);
+  byId("library").onclick=()=>switchLibrary(true);
+  paperType.onchange=render;
+  pick.onchange=()=>switchLibrary(library);
   q.oninput=cat.onchange=()=>{cap=30;render()};
-  byId("reset").onclick=()=>{pick.selectedIndex=0;cat.value="";q.value="";cap=30;rememberEdition();render()};
+  byId("reset").onclick=()=>{pick.selectedIndex=0;cat.value="";switchLibrary(false)};
   byId("more").onclick=()=>{cap+=30;render()};
   render();
 }

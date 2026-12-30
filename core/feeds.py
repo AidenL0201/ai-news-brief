@@ -18,6 +18,7 @@ import re
 import xml.etree.ElementTree as ET
 
 from . import trending
+from .editorial import PAPERS, announcement
 from .editions import CN
 from .config import DEFAULT_NEWS_SOURCES
 from .digest import title_key, url_key
@@ -179,6 +180,22 @@ def _request_bytes(url: str, *, attempts: int = 1) -> bytes:
     return b""
 
 
+def _google_security_summary(url, stamp, fallback):
+    """Some security RSS entries omit the affected product. Match the article's own timestamp."""
+    if not re.fullmatch(r"https://blog\.google/innovation-and-ai/technology/safety-security/[\w-]+/", url):
+        return fallback
+    try:
+        page = _request_bytes(url).decode("utf-8")
+    except _FETCH_ERRORS:
+        return fallback
+    published = re.search(r'"datePublished"\s*:\s*"([^"]+)"', page)
+    description = re.search(r'<meta name="description" content="([^"]+)"', page)
+    if (published and _date(published[1]) == stamp and description
+            and f'<link rel="canonical" href="{url}"' in page):
+        return max(fallback, _summary(unescape(description[1])), key=len)
+    return fallback
+
+
 def _fetch_xml_entries(url: str, since: datetime, until: datetime, *, use_updated: bool = False) -> tuple[list[dict], dict]:
     root = ET.fromstring(_request_bytes(url))
     if root.tag.rsplit("}", 1)[-1].lower() not in ("rss", "feed", "rdf"):
@@ -205,9 +222,16 @@ def _fetch_xml_entries(url: str, since: datetime, until: datetime, *, use_update
         if title and link and stamp and since < stamp <= until:
             summary = max((_summary(fields.get(key, "")) for key in ("description", "summary", "content", "encoded")),
                           key=len)
-            rows.append({"title": title, "url": link, "discovery_only": updated_only,
-                         "published_at": stamp.astimezone(CN).isoformat(timespec="seconds"),
-                         "summary": summary, "feed": url})
+            if url == "https://blog.google/innovation-and-ai/technology/safety-security/rss/":
+                summary = _google_security_summary(link, stamp, summary)
+            row = {"title": title, "url": link, "discovery_only": updated_only,
+                   "published_at": stamp.astimezone(CN).isoformat(timespec="seconds"),
+                   "summary": summary, "feed": url}
+            if urlsplit(url).hostname in {"arxiv.org", "export.arxiv.org", "rss.arxiv.org"}:
+                kind = fields.get("announce_type") or announcement(summary)
+                if kind in PAPERS:
+                    row["paper_type"] = kind
+            rows.append(row)
     meta = {"matched": len(rows)}
     if latest and latest < until.astimezone(timezone.utc) and not rows:
         meta["warning"] = "feed_older_than_window_end"
@@ -552,7 +576,8 @@ def _merge_links(groups, watched):
     primary, mentions = {}, {}
 
     def quality(row):
-        return (not row["discovery_only"], row["source_tier"] in {"official", "release"},
+        return (not row["discovery_only"], row.get("paper_type") in {"new", "replace"},
+                row["source_tier"] in {"official", "release"},
                 row["source_priority"], len(row.get("summary", "")))
 
     for _, rows in groups:

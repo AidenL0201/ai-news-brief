@@ -37,6 +37,15 @@
         "enabled": true
       },
       {
+        "id": "google-security",
+        "name": "Google 安全公告",
+        "url": "https://blog.google/innovation-and-ai/technology/safety-security/rss/",
+        "kind": "rss",
+        "tier": "official",
+        "priority": 95,
+        "enabled": true
+      },
+      {
         "id": "huggingface",
         "name": "Hugging Face Blog",
         "url": "https://huggingface.co/blog/feed.xml",

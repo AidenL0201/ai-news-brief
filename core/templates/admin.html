@@ -77,7 +77,7 @@ output{flex:1;font-size:14px;color:#08765e;overflow-wrap:anywhere}
 <form autocomplete="off">
 <section id="source_pool" hidden>
 <div class="line"><h2>新闻池</h2><label><input type="checkbox" name="enabled">启用采集</label></div>
-<p>按渠道收录截稿窗口内的全部动态。多个来源指向同一链接时合并署名，GitHub 热榜单独展示。</p>
+<p>网页新闻库按渠道收录全部动态，机器人只推送精选。多个来源指向同一链接时合并署名，GitHub 热榜单独展示。</p>
 <div class="line"><h2 id="sources-count">采集渠道</h2><a class="trend-link" href="/reader#trending">查看热榜 ↗</a><button type="button" class="add-board add">＋ GitHub 热榜</button><button class="add add-source" type="button">＋ 添加渠道</button></div>
 <div id="builtin-sources" class="line" hidden>
 <select id="builtin-choice" aria-label="未添加的内置来源"></select>
@@ -100,7 +100,7 @@ output{flex:1;font-size:14px;color:#08765e;overflow-wrap:anywhere}
 </section>
 <section id="notifications" hidden>
 <div class="line"><h2>机器人与 Webhook</h2><button class="add" type="button">＋ 添加渠道</button></div>
-<p>首次发布时向启用的渠道推送。已保存的凭据不会回显。更换渠道类型请添加新渠道。</p>
+<p>首次发布时只向已启用的渠道推送精选，无精选时不发。全量新闻库仅在网页展示。已保存的凭据不会回显。</p>
 <p id="legacy" class="error" hidden>检测到旧版飞书配置。保存本页后将改用下列渠道，旧版配置将停止生效。</p>
 <div class="rows"></div>
 </section>
@@ -153,7 +153,7 @@ output{flex:1;font-size:14px;color:#08765e;overflow-wrap:anywhere}
 <label data-sign>签名密钥（可选）<input name="secret" type="password" autocomplete="new-password"></label>
 <label><input name="clear_webhook" type="checkbox">清除 Webhook</label>
 <label data-sign><input name="clear_secret" type="checkbox">清除签名密钥</label>
-<label data-card>飞书卡片<select name="template"><option value="headlines">标题速览（默认展开前三个渠道）</option><option value="focus">按渠道阅读</option><option value="full">完整简报</option></select></label>
+<label data-card>飞书卡片<select name="template"><option value="headlines">精选标题（默认展开前三栏）</option><option value="focus">精选分栏阅读</option><option value="full">精选正文全部展开</option></select></label>
 <label data-card>公开阅读页地址（可选）<input name="reader_url" type="url" placeholder="https://news.example.org/reader"></label>
 <label><input name="include_trending" type="checkbox">附带 GitHub 热榜</label>
 </template>
@@ -240,9 +240,15 @@ function renderPreview(data){
   const editing=data.editing
   if(editing)previewElement(result,'p',editing.channels+' 个渠道 · 中文整理 '+editing.edited+' 条 · 原文摘录 '+editing.fallback+' 条')
   if(!data.issue)return
+  const picks=data.issue.selection
+  if(picks){
+    previewElement(result,'h3','机器人精选 · '+picks.length+' 条')
+    if(data.review)previewElement(result,'p','独立复审 '+data.review.reviewed+' / '+data.review.candidates+' 条候选，未完成的保留初筛结果。')
+  }
   if(data.issue.note)previewElement(result,'p',data.issue.note)
   let lastChannel=''
-  for(const item of data.issue.items){
+  const items=picks?picks.map(p=>({...data.issue.items[p.id-1],channel:p.section})):data.issue.items
+  for(const item of items){
     if(item.channel&&item.channel!==lastChannel){
       lastChannel=item.channel
       previewElement(result,'h2',lastChannel)
@@ -260,6 +266,18 @@ function renderPreview(data){
     link.rel='noopener noreferrer'
     result.append(row)
   }
+  if(picks){
+    const audit=previewElement(result,'details','')
+    previewElement(audit,'summary','网页新闻库与筛选记录 · '+data.issue.items.length+' 条')
+    audit.ontoggle=()=>{
+      if(!audit.open||audit.children.length>1)return
+      data.issue.items.forEach((item,i)=>{
+        const row=previewElement(audit,'p',(i+1)+' · '+(data.review?.decisions[i]||'')+' · ')
+        const link=previewElement(row,'a',item.title)
+        link.href=item.url;link.target='_blank';link.rel='noopener noreferrer'
+      })
+    }
+  }
 }
 $('#preview-start').onclick=async()=>{
   const button=$('#preview-start'), edition=$('#preview-edition'), status=$('#preview-status')
@@ -273,7 +291,7 @@ $('#preview-start').onclick=async()=>{
     const data=await request('preview',{edition:edition.value})
     renderPreview(data)
     if(data.error)throw Error(data.error)
-    status.textContent=`采集 ${data.collected} 条 · 按渠道收录 ${data.issue.items.length} 条`
+    status.textContent=`采集 ${data.collected} 条 · 网页收录 ${data.issue.items.length} 条 · 精选 ${data.issue.selection.length} 条`
   }catch(err){
     status.classList.add('error')
     status.textContent=err.message

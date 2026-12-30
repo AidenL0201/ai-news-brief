@@ -89,7 +89,7 @@ footer{text-align:center;margin-top:12px}
 <button class="choice" data-type="headlines"><code>headlines</code><strong>标题速览</strong><span>按原稿顺序列出标题和领域，点击标题读原文。</span></button>
 <button class="choice" data-type="focus"><code>focus</code><strong>折叠阅读</strong><span>前三条直接展示，展开面板可查看其余动态。</span></button>
 <button class="choice" data-type="full"><code>full</code><strong>全文直读</strong><span>直接显示每条新闻的事实、影响与来源。</span></button>
-<p>默认采用标题速览。可在后台的通知渠道中切换飞书卡片样式。</p>
+<p>所有模板只展示精选，网页新闻库不随卡片发送。可在后台的通知渠道中切换飞书卡片样式。</p>
 </aside>
 <section>
 <div><h2>群消息效果</h2>
@@ -179,10 +179,10 @@ document.querySelectorAll('.toggle button').forEach(b=>b.onclick=()=>{
 });
 if(cards.focus.layout==='channels'){
   const focus=document.querySelector('[data-type=focus]');
-  focus.querySelector('strong').textContent='按渠道阅读';
+  focus.querySelector('strong').textContent='精选分栏阅读';
   focus.querySelector('span').textContent='逐栏展开新闻。Tibo 和短栏目默认展开。';
   document.querySelector('[data-type=headlines] span').textContent='默认展开前三个渠道，点击其余栏目查看标题，点击标题读原文。';
-  document.querySelector('[data-type=full] span').textContent='展开所有渠道和正文。';
+  document.querySelector('[data-type=full] span').textContent='展开所有精选栏目和正文。';
   document.querySelector('aside p').textContent='长稿按消息大小分卡。切换页码可以查看同一期的全部内容。';
 }
 select('headlines');

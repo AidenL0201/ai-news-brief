@@ -77,7 +77,13 @@ class Handler(BaseHTTPRequestHandler):
             key = news.Schedule(settings).latest(datetime.now(news.CN)).key
             if selected is None:
                 selected = next((b["id"] for b in batches if b["issue_key"] == key), None)
-            return {"batches": batches, "batch": db.source_pool(int(selected)) if selected is not None else None}
+            batch = db.source_pool(int(selected)) if selected is not None else None
+            if batch:
+                decisions = db.pool_decisions(batch["id"])
+                for entry in batch["entries"]:
+                    if entry["url"] in decisions:
+                        entry["decision"] = decisions[entry["url"]]
+            return {"batches": batches, "batch": batch}
         count = len(settings.active_sources())
         schedule = admin.view(ROOT)["schedule"]
         return dict(ready=bool(settings.api_key), model=settings.model if settings.api_key else "",

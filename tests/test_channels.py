@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from core import channels, config, db, digest, feeds, feishu_card, notify, service
+from core import channels, config, db, digest, editorial, feeds, feishu_card, notify, service
 from core.editions import Schedule
 from test_notify import BOARD
 
@@ -41,7 +41,8 @@ class ChannelTests(unittest.TestCase):
         lead = self.row(130, title="只有标题", summary="", source_tier="discovery", source_name="媒体")
         issue = self.issue([*result["entries"], lead, dict(lead, url=lead["url"]+"?utm_medium=feed")])
         self.assertEqual(len(issue["items"]), 126)
-        self.assertIn("125 条未能", issue["note"])
+        self.assertEqual(issue["selection"], [])
+        self.assertEqual(sum("原文摘录" in row["label"] for row in issue["items"]), 125)
         self.assertEqual(len({x["title"] for x in issue["items"]}), 2)
         self.assertEqual(digest.validate(issue), issue)
         with self.assertRaises(ValueError):
@@ -70,21 +71,23 @@ class ChannelTests(unittest.TestCase):
         self.assertIn("重置观察", head["label"])
         self.assertEqual(head["title"], "保留")
         self.assertNotIn("bad.example", str(issue))
-        self.assertIn("3 条未能", issue["note"])
+        self.assertEqual(sum("原文摘录" in r["label"] for r in issue["items"]), 3)
+        self.assertNotIn("3 条未能", issue["note"])
 
     def test_lead_uses_this_issue_and_rejects_bad_copy_without_losing_stories(self):
         lead = "桌面端支持离线归档，推理工具也加入了适用于移动设备的低功耗模式。"
-        entries = [self.row(1, source_kind="rss", source_name="桌面", title="桌面端支持离线归档"),
-                   self.row(2, source_kind="rss", source_name="推理", title="推理工具加入低功耗模式")]
+        entries = [self.row(i, source_kind="rss", source_name=name, title=title, prerelease=False,
+                            source_tier="official", url=f"https://example.org/{i}")
+                   for i, (name, title) in enumerate([("桌面", "桌面端支持离线归档"), ("推理", "推理工具加入低功耗模式")])]
         edits = {"items": [dict(id=i, title=row["title"], summary="移动设备的新功能")
                            for i, row in enumerate(entries, 1)]}
-        with patch.object(channels.llm, "chat_json", side_effect=[edits, {"lead": lead}]) as chat:
+        with patch.object(channels.llm, "chat_json", side_effect=[edits, {}, {"lead": lead}]) as chat:
             issue = self.issue(entries)
         self.assertEqual(issue["note"], lead)
         self.assertIn("推理工具加入低功耗模式", chat.call_args.args[0][1]["content"])
         for bad in (None, {}, {"lead": "<at id=all>" + lead}, {"lead": lead + "提升 300 倍。"},
                     {"lead": "【测试】" + lead}, {"lead": lead * 10}, RuntimeError()):
-            with patch.object(channels.llm, "chat_json", side_effect=[edits, bad]):
+            with patch.object(channels.llm, "chat_json", side_effect=[edits, {}, bad]):
                 fallback = self.issue(entries)
             self.assertEqual(fallback["note"], "桌面端支持离线归档。推理工具加入低功耗模式。")
             self.assertEqual(fallback["items"], issue["items"])
@@ -99,8 +102,9 @@ class ChannelTests(unittest.TestCase):
                 result = channels._lead(issue["items"], self.settings)
             self.assertEqual(result == lead, wording.startswith("未"))
 
-    def test_default_delivery_opens_first_three_channels_not_first_three_stories(self):
+    def test_default_delivery_opens_first_three_selected_sections(self):
         issue = self.issue([self.row(i, source_name=f"栏目{i//2}") for i in range(10)])
+        issue["selection"] = [dict(id=i+1, section=list(editorial.LIMITS)[1+i//2]) for i in range(10)]
         channel = dict(id="test", type="feishu", enabled=True, webhook="https://example.org/fake")
         with patch.object(notify, "channels", return_value=[channel]), \
                 patch.object(notify.feishu, "post", return_value=(0, "")) as post:
@@ -121,7 +125,7 @@ class ChannelTests(unittest.TestCase):
         self.enterContext(patch.object(digest, "ROOT", self.root))
         self.enterContext(patch.object(config, "load_settings", return_value=self.settings))
         self.enterContext(patch.object(digest.trending, "public_boards", return_value=[]))
-        issue = self.issue([self.row(1)])
+        issue = self.issue([self.row(1, prerelease=False)])
         draft = self.root / "draft.json"
         digest.write_file(draft, json.dumps(dict(issue, _revised=True)))
         channel = dict(id="test", type="feishu", enabled=True, webhook="https://example.org/fake")
@@ -147,7 +151,7 @@ class ChannelTests(unittest.TestCase):
     def test_explicit_reissue_once_for_existing_and_new_bots(self):
         self.enterContext(patch.object(digest, "ROOT", self.root))
         self.enterContext(patch.object(config, "load_settings", return_value=self.settings))
-        issue = self.issue([self.row(1)])
+        issue = self.issue([self.row(1, prerelease=False)])
         draft = self.root / "draft.json"
         digest.write_file(draft, json.dumps(dict(issue, _reissue="untrusted")))
         self.assertNotIn("_reissue", digest.validate(digest.read_json(draft)))
@@ -256,7 +260,7 @@ class ChannelTests(unittest.TestCase):
         self.enterContext(patch.object(digest, "ROOT", self.root))
         self.enterContext(patch.object(config, "load_settings", return_value=self.settings))
         self.enterContext(patch.object(digest.trending, "public_boards", return_value=[]))
-        issue = self.issue([self.row(i, title="同名", summary="</script><img src=x>") for i in range(32)])
+        issue = self.issue([self.row(i, title="同名", prerelease=False, summary="</script><img src=x>") for i in range(32)])
         old = dict(issue, date="2026-12-28", items=[dict(issue["items"][0], published_at=issue["after"])])
         old.pop("after")
         old.pop("through")
@@ -269,8 +273,10 @@ class ChannelTests(unittest.TestCase):
         deliver.assert_called_once()
         self.assertEqual(digest.load_issues()[0], issue)
         text = Path(result["daily"]).read_text(encoding="utf-8")
-        self.assertEqual(text.count("### "), 32)
-        self.assertIn("## 更新", text)
+        self.assertEqual(text.count("### "), 1)
+        self.assertIn("## 开源更新", text)
+        self.assertIn(issue["items"][-1]["url"], Path(result["index"]).read_text(encoding="utf-8"))
+        self.assertNotIn(issue["items"][-1]["url"] + ">", text)
         self.assertNotIn("今日要闻", text)
         self.assertNotIn("</script><img", Path(result["index"]).read_text(encoding="utf-8"))
         db.init()
@@ -286,6 +292,10 @@ class ChannelTests(unittest.TestCase):
         self.assertIn("org/tool", str(pages[-1]))
         for row in issue["items"]:
             self.assertEqual(str(pages).count(row["url"] + ")"), 1)
+        # Exercise a genuinely multi-page selection. The remaining links stay in the library.
+        issue["selection"] = [dict(id=i+1, section=editorial.NEWS) for i in range(15)]
+        for row in issue["items"][:15]:
+            row["summary"] = "重要进展。" * 110
         channel = dict(id="test", type="feishu", enabled=True, template="focus", webhook="https://example.org/fake")
         with patch.object(notify, "channels", return_value=[channel]), \
                 patch.object(notify.feishu, "post", side_effect=[(0, ""), (11246, "拒绝")]) as post, \
@@ -295,6 +305,7 @@ class ChannelTests(unittest.TestCase):
             self.assertEqual(report["channels"][0]["confirmed"], 1)
             self.assertEqual(notify.deliver(self.root, issue)["status"], "unknown")
             self.assertEqual(post.call_count, 2)
+            self.assertNotIn(issue["items"][-1]["url"], str(post.call_args_list))
 
     def test_text_pagination(self):
         issue = self.issue([self.row(i, summary="摘要很长。" * 34) for i in range(45)])

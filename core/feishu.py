@@ -10,8 +10,9 @@ import re
 import time
 
 from .editions import delivery_key
+from .config import read_config
 from .feishu_card import DEFAULT_TEMPLATE, check_reader_url, encode, MAX_BYTES, prepare_pages, TEMPLATES
-from . import notification_trending
+from . import editorial, notification_trending
 
 CONFIG = "feishu.local.json"
 HOST = "open.feishu.cn"
@@ -112,9 +113,14 @@ def dispatch(webhook, bodies):
 
 
 def deliver(root: Path, issue: dict, *, test_mode: bool = False, include_trending=False) -> dict:
+    issue = editorial.for_delivery(issue)
     if not issue["items"]:
         return {"status": "empty"}
     try:
+        # A retired legacy robot must not bypass the active channel list via the old CLI.
+        current = read_config(root)
+        if current.get("notifications", current.get("channels")) is not None:
+            return {"status": "disabled", "message": "已使用多渠道配置，旧版飞书入口已停用"}
         config = settings(root)
         if not config["enabled"]:
             return {"status": "disabled"}

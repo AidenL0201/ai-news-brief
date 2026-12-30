@@ -15,7 +15,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from .editions import delivery_key, title
-from . import feishu, notification_trending
+from . import editorial, feishu, notification_trending
 from .config import read_config
 from .feishu_card import DEFAULT_TEMPLATE, check_reader_url, prepare_pages, TEMPLATES
 
@@ -235,6 +235,7 @@ def deliver(root: Path, issue: dict, *, test_mode: bool = False, channel_id=None
         if channel_id not in (None, "feishu"):
             raise ValueError("找不到指定的测试渠道")
         return feishu.deliver(root, issue, test_mode=test_mode, include_trending=include_trending)
+    issue = editorial.for_delivery(issue)
     if test_mode:
         configured = [channel for channel in configured if channel.get("enabled")
                       and (channel_id is None or channel["id"] == channel_id)]

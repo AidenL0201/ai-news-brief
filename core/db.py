@@ -106,6 +106,8 @@ def init() -> None:
         # Preserve source attribution when synchronizing channel editions into an older DB.
         if not any(r["name"] == "channel_data" for r in db.execute("PRAGMA table_info(digest_items)")):
             db.execute("ALTER TABLE digest_items ADD COLUMN channel_data TEXT")
+        if not any(r["name"] == "selection" for r in db.execute("PRAGMA table_info(digest_issues)")):
+            db.execute("ALTER TABLE digest_issues ADD COLUMN selection TEXT")
 
 
 def _store_boards(db, statuses):
@@ -192,6 +194,31 @@ def recent_source_pools(limit: int = 30) -> list[dict]:
         return [dict(row) for row in db.execute("""
             SELECT id,issue_key,after_time,through_time,collected_at,status,entry_count,source_count
             FROM source_pool_batches ORDER BY id DESC LIMIT ?""", (limit,))]
+
+
+def saved_summaries(key, count):
+    """Best-effort metadata for old editions. Reading a file archive requires no database."""
+    if not DB_PATH.is_file():
+        return {}
+    try:
+        with connect() as db:
+            row = db.execute("SELECT entries FROM source_pool_batches WHERE issue_key=? AND entry_count=? "
+                             "ORDER BY id DESC LIMIT 1", (key, count)).fetchone()
+        return {r["url"]: r.get("summary") or "" for r in json.loads(row["entries"])} if row else {}
+    except (sqlite3.Error, ValueError, TypeError, KeyError):
+        return {}
+
+
+def pool_decisions(batch_id):
+    """Only administrators see the latest editorial decisions for this specific collection."""
+    with connect() as db:
+        row = db.execute("SELECT payload FROM drafts JOIN job_pools USING(job_id) "
+                         "WHERE batch_id=? ORDER BY drafts.id DESC LIMIT 1", (batch_id,)).fetchone()
+    if not row:
+        return {}
+    draft = json.loads(row["payload"])
+    return {item["url"]: {"number": i, "reason": reason}
+            for i, (item, reason) in enumerate(zip(draft["items"], draft.get("_decisions", [])), 1)}
 
 
 def link_pool(job_id: int, batch_id: int):
@@ -282,12 +309,14 @@ def sync_issues(issues: list[dict], limit: int = 2, before: date | str | None = 
             db.execute(f"DELETE FROM digest_issues WHERE issue_date NOT IN ({placeholders})", [issue_key(row) for row in selected])
         for issue in selected:
             day = issue_key(issue)
-            db.execute("INSERT INTO digest_issues(issue_date,note,item_count,synced_at) VALUES(?,?,?,?) "
-                       "ON CONFLICT(issue_date) DO UPDATE SET note=excluded.note,item_count=excluded.item_count,synced_at=excluded.synced_at",
-                       (day, issue.get("note", ""), len(issue["items"]), stamp))
+            db.execute("INSERT INTO digest_issues(issue_date,note,item_count,synced_at,selection) VALUES(?,?,?,?,?) "
+                       "ON CONFLICT(issue_date) DO UPDATE SET note=excluded.note,item_count=excluded.item_count,"
+                       "synced_at=excluded.synced_at,selection=excluded.selection",
+                       (day, issue.get("note", ""), len(issue["items"]), stamp,
+                        json.dumps(issue["selection"], ensure_ascii=False) if "selection" in issue else None))
             db.execute("DELETE FROM digest_items WHERE issue_date=?", (day,))
             for position, item in enumerate(issue["items"], 1):
-                extra = {k: item[k] for k in ("channel", "label", "also", "original") if k in item}
+                extra = {k: item[k] for k in ("channel", "label", "also", "original", "paper_type") if k in item}
                 db.execute("""INSERT INTO digest_items(issue_date,position,title,category,summary,impact,source,url,published_at,evidence,channel_data)
                              VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                            (day, position, item["title"], item["category"], item["summary"], item["impact"],
@@ -298,7 +327,7 @@ def sync_issues(issues: list[dict], limit: int = 2, before: date | str | None = 
 
 def recent_issues(limit: int = 2) -> list[dict]:
     with connect() as db:
-        rows = db.execute("SELECT issue_date,note,item_count,synced_at FROM digest_issues ORDER BY issue_date DESC LIMIT ?", (limit,)).fetchall()
+        rows = db.execute("SELECT issue_date,note,item_count,synced_at,selection FROM digest_issues ORDER BY issue_date DESC LIMIT ?", (limit,)).fetchall()
         result = []
         for row in rows:
             items = []
@@ -307,6 +336,8 @@ def recent_issues(limit: int = 2) -> list[dict]:
                 item.update(json.loads(item.pop("channel_data") or "{}"))
                 items.append(item)
             result.append({"date": row["issue_date"][:10], "edition": "evening" if row["issue_date"].endswith("-evening") else "morning", "note": row["note"], "item_count": row["item_count"], "synced_at": row["synced_at"], "items": items})
-            if items and items[0].get("channel"):
+            if row["selection"] is not None:
+                result[-1]["selection"] = json.loads(row["selection"])
+            if row["selection"] is not None or (items and items[0].get("channel")):
                 result[-1]["layout"] = "channels"
         return result

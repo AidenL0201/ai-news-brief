@@ -73,6 +73,7 @@ async function loadPool(){
     const lead=item.discovery_only||item.source_tier==='discovery'||item.source_id==='hacker-news-ai'
     meta.textContent=(lead?'线索 · ':'')+(item.source_name||item.feed||'来源')+' · '+item.published_at+
       (item.also_seen_in?.length?' · 同链接来源 '+item.also_seen_in.join('、'):'')
+    if(item.decision)meta.textContent+=' · 原稿 #'+item.decision.number+' · '+item.decision.reason
     row.append(a,meta)
     box.append(row)
   }

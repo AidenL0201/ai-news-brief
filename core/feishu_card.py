@@ -158,7 +158,7 @@ def _channel_blocks(rows, template, offset, expanded, *, compact=False):
         if template == "headlines":
             block["expanded"] = channel in expanded
         else:
-            block["expanded"] = template == "full" or channel == "Tibo · @thsottiaux" or len(stories) <= 2
+            block["expanded"] = template == "full" or channel in ("Tibo · @thsottiaux", "今日必读") or len(stories) <= 2
         yield block
 
 

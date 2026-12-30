@@ -12,7 +12,7 @@ import tempfile
 import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from . import db, feishu
+from . import db, editorial, feishu
 from . import notify, config, notification_trending, trending
 from .editions import CN, DAY, Schedule, issue_key, reissue_key, title, LABELS
 from .feishu_card import DEFAULT_TEMPLATE, prepare_pages, TEMPLATES
@@ -107,6 +107,11 @@ def validate(obj: dict) -> dict:
                 for key in ("original", "also"):
                     if key in row:
                         item[key] = require_text(row, key)
+                if "paper_type" in row:
+                    kind = require_text(row, "paper_type")
+                    if kind not in editorial.PAPERS or not editorial.is_paper(item):
+                        raise ValueError("论文公告类型无效")
+                    item["paper_type"] = kind
             else:
                 item = {key: require_text(row, key) for key in sorted(FIELDS)}
             if item["category"] not in TOPICS:
@@ -126,6 +131,10 @@ def validate(obj: dict) -> dict:
             issue["items"].append(item)
         except ValueError as exc:
             raise ValueError(f"第 {i} 条稿件有误，{exc}") from exc
+    if "selection" in obj:
+        if not channels:
+            raise ValueError("精选索引仅支持按渠道归档的稿件")
+        issue["selection"] = editorial.validate(obj["selection"], issue["items"])
     return issue
 
 
@@ -168,6 +177,8 @@ def md(text: str) -> str:
 
 
 def markdown(issue: dict) -> str:
+    if "selection" in issue:
+        issue = editorial.for_delivery(issue)
     day = date.fromisoformat(issue["date"])
     start = datetime.fromisoformat(issue.get("after", (cutoff(day)-DAY).isoformat()))
     end = datetime.fromisoformat(issue.get("through", cutoff(day).isoformat()))
@@ -229,7 +240,8 @@ def write_reader(issues: list[dict], boards: list[dict]) -> None:
     template = (ROOT / "reader.html").read_text(encoding="utf-8-sig")
     if template.count("__NEWS_DATA__") != 1:
         raise ValueError("阅读页模板缺少唯一的数据占位符")
-    payload = json.dumps({"topics": TOPICS, "issues": issues, "boards": boards}, ensure_ascii=False)
+    payload = json.dumps({"topics": TOPICS, "issues": [editorial.with_selection(i) for i in issues],
+                          "boards": boards}, ensure_ascii=False)
     page = with_trending_view(template).replace("__NEWS_DATA__", payload.replace("<", r"\u003c"))
     write_file(ROOT / "index.html", page)
 
@@ -342,7 +354,7 @@ def notify_command(action: str, day: date | None, edition="morning", *, test_mod
     delivery = notify.deliver(ROOT, issue, test_mode=test_mode, channel_id=channel_id,
                               include_trending=include_trending)
     return {"date": issue["date"], "test_mode": test_mode, "source": "draft" if draft else "archive",
-            "count": len(issue["items"]), "notifications": delivery}
+            "count": len(editorial.for_delivery(issue)["items"]), "notifications": delivery}
 
 
 def feishu_command(action: str, day: date | None, edition=None, *, include_trending=False,
@@ -369,6 +381,7 @@ def feishu_command(action: str, day: date | None, edition=None, *, include_trend
                next((c for c in configured if c["type"] == "feishu" and c.get("enabled")), {}))
     if reader_url is None:
         reader_url = options.get("reader_url", "")
+    issue = editorial.for_delivery(issue)
     cards = {}
     boards = notification_trending.load_boards(ROOT) if include_trending or options.get("include_trending") else ()
     for template in TEMPLATES:
